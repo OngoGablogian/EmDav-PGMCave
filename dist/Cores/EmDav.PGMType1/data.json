@@ -1,0 +1,29 @@
+{
+  "data": {
+    "magic": "APF_VER_1",
+    "data_slots": [
+      {
+        "id": 0,
+        "name": "Arcade Game",
+        "required": true,
+        "parameters": "0x113",
+        "extensions": [
+          "json"
+        ],
+        "address": ""
+      },
+      {
+        "id": 1,
+        "name": "PGM Game ROM",
+        "required": true,
+        "parameters": "0x108",
+        "extensions": [
+          "rom"
+        ],
+        "address": "0x00000000",
+        "deferload": true,
+        "size_maximum": "0x03f24053"
+      }
+    ]
+  }
+}

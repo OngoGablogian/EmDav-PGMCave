@@ -1,0 +1,25 @@
+{
+  "instance": {
+    "magic": "APF_VER_1",
+    "core_select": {
+      "id": 0,
+      "select": false
+    },
+    "data_slots": [
+      {
+        "id": 1,
+        "filename": "espgal.rom"
+      }
+    ],
+    "memory_writes": [
+      {
+        "address": "0xF0000020",
+        "data": "0x02a24053"
+      },
+      {
+        "address": "0xF0000024",
+        "data": "0x000000ff"
+      }
+    ]
+  }
+}

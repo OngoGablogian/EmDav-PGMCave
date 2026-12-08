@@ -1,0 +1,77 @@
+{
+  "input": {
+    "magic": "APF_VER_1",
+    "controllers": [
+      {
+        "type": "default",
+        "mappings": [
+          {
+            "id": 0,
+            "name": "PGM A",
+            "key": "pad_btn_a"
+          },
+          {
+            "id": 1,
+            "name": "PGM B",
+            "key": "pad_btn_b"
+          },
+          {
+            "id": 2,
+            "name": "PGM C",
+            "key": "pad_btn_x"
+          },
+          {
+            "id": 3,
+            "name": "PGM D",
+            "key": "pad_btn_y"
+          },
+          {
+            "id": 4,
+            "name": "Coin",
+            "key": "pad_btn_select"
+          },
+          {
+            "id": 5,
+            "name": "Start",
+            "key": "pad_btn_start"
+          }
+        ]
+      },
+      {
+        "type": "default",
+        "mappings": [
+          {
+            "id": 0,
+            "name": "PGM A",
+            "key": "pad_btn_a"
+          },
+          {
+            "id": 1,
+            "name": "PGM B",
+            "key": "pad_btn_b"
+          },
+          {
+            "id": 2,
+            "name": "PGM C",
+            "key": "pad_btn_x"
+          },
+          {
+            "id": 3,
+            "name": "PGM D",
+            "key": "pad_btn_y"
+          },
+          {
+            "id": 4,
+            "name": "Coin",
+            "key": "pad_btn_select"
+          },
+          {
+            "id": 5,
+            "name": "Start",
+            "key": "pad_btn_start"
+          }
+        ]
+      }
+    ]
+  }
+}

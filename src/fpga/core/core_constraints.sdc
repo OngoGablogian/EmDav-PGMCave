@@ -1,0 +1,22 @@
+derive_clock_uncertainty
+# The controller-facing APF bridge, the analog outputs and block handshakes
+# synchronize across separate clock domains. PGM system, pixel and SDRAM
+# clocks remain related in TimeQuest.
+set_clock_groups -asynchronous -group [get_clocks clk_74a] -group [get_clocks {*PLL_OUTPUT_COUNTER*}]
+set_clock_groups -asynchronous -group [get_clocks bridge_spiclk] -group [get_clocks clk_74a]
+read_sdc "core/pgm_memory.sdc"
+
+# tv80 IR, IncDecZ and the two register banks all update on ClkEn (ce_8m
+# and !BusAck). ce_8m is the rising transition of divider bit 2, separated
+# by at least four system clocks even if the fractional divider catches up.
+set z80_ir [get_registers {*|tv80_core:i_tv80_core|IR[*]}]
+set z80_dest [get_registers {*|tv80_core:i_tv80_core|IncDecZ* *|tv80_reg:i_reg|RegsH* *|tv80_reg:i_reg|RegsL*}]
+set_multicycle_path -setup -end 2 -from $z80_ir -to $z80_dest
+set_multicycle_path -hold -end 1 -from $z80_ir -to $z80_dest
+# Reserve a routing margin on the 50-to-100 MHz memory handoff. Sign-off
+# uses the PLL-derived uncertainty at each operating corner.
+if {$::quartus(nameofexecutable) eq "quartus_fit"} {
+    set pgm_board_clk [get_clocks -nowarn {ic|pll|mf_pllbase_inst|altera_pll_i|general[0].gpll~PLL_OUTPUT_COUNTER|divclk}]
+    set pgm_memory_clk [get_clocks -nowarn {ic|pll|mf_pllbase_inst|altera_pll_i|general[1].gpll~PLL_OUTPUT_COUNTER|divclk}]
+    set_clock_uncertainty -add -enable_same_physical_edge -hold -from $pgm_board_clk -to $pgm_memory_clk 0.35
+}
