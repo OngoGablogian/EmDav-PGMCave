@@ -151,7 +151,10 @@ wire clk_sys, clk_arm25, clk_sdr, clk_sdr_capture, clk_vid, clk_vid_90, pll_lock
 mf_pllbase pll(.refclk(clk_74a),.rst(1'b0),.outclk_0(clk_sys),.outclk_1(clk_sdr),
     .outclk_2(clk_vid),.outclk_3(clk_vid_90),.outclk_4(clk_sdr_capture),.outclk_5(clk_arm25),.locked(pll_locked));
 reg [1:0] mem_ready = 0;
-always @(posedge clk_74a) mem_ready <= {mem_ready[0], init_done & pll_locked};
+wire workram_ready;   // work RAM cleared after power-on (clk_sys)
+// Report boot done only after the work RAM clear, so APF cannot load the
+// NVRAM slot into work RAM before the clear would wipe it.
+always @(posedge clk_74a) mem_ready <= {mem_ready[0], init_done & pll_locked & workram_ready};
 wire target_read, stream_loaded, read_error;
 wire [31:0] file_offset, target_length;
 wire [7:0] core_r, core_g, core_b;
@@ -208,7 +211,12 @@ core_bridge_cmd icb (
     .datatable_data ( 32'd0 ), .datatable_q ( datatable_q )
 );
 
-always @* bridge_rd_data = cmd_bridge_rd_data;
+wire        nv_bridge_hit;
+wire [31:0] nv_bridge_rd_data;
+// APF takes a read's data at its next read: remember which source answered.
+reg nv_bridge_sel = 0;
+always @(posedge clk_74a) if (bridge_rd) nv_bridge_sel <= nv_bridge_hit;
+always @* bridge_rd_data = nv_bridge_sel ? nv_bridge_rd_data : cmd_bridge_rd_data;
 wire rom_load_busy = !stream_loaded;
 wire rom_data_wait;
 wire rom_data_strobe;
@@ -226,24 +234,40 @@ reg [23:0] cart_prog_base;
 reg [23:0] cart_music_base;
 
 reg [1:0] apf_run = 0;
-// The APF holds the BCD payload stable after its RTC notification.
+// Pocket clock -> V3021. APF sends the time once (host command 0x0090) and
+// rtc_valid then stays high, so only its rising edge is passed on: the V3021
+// reloads its calendar each time bit 64 changes, and then runs on its own.
+// (Toggling on the level reloaded it on almost every clock, freezing the
+// clock the game sees.) The PGM waits for the time, for up to ~2.7 s.
 reg rtc_toggle = 0;
+reg rtc_valid_prev = 0;
 reg [2:0] rtc_sync = 0;
 reg [64:0] game_rtc = 0;
-always @(posedge clk_74a) if (rtc_valid) rtc_toggle <= ~rtc_toggle;
+reg rtc_ready = 0;
+reg [26:0] rtc_wait_count = 0;
+always @(posedge clk_74a) begin
+    rtc_valid_prev <= rtc_valid;
+    if (rtc_valid && !rtc_valid_prev) rtc_toggle <= ~rtc_toggle;
+end
 always @(posedge clk_sys) begin
     rtc_sync <= {rtc_sync[1:0], rtc_toggle};
-    if (rtc_sync[2] != game_rtc[64])
+    if (rtc_sync[2] != game_rtc[64]) begin
         game_rtc <= {rtc_sync[2], 8'h00, 4'd0, rtc_time_bcd[27:24] + 4'd1,
                      rtc_date_bcd[23:0], rtc_time_bcd[23:0]};
+        rtc_ready <= 1;
+    end
+    if (&rtc_wait_count) rtc_ready <= 1;
+    else rtc_wait_count <= rtc_wait_count + 1'b1;
 end
 always @(posedge clk_sys) apf_run <= {apf_run[0], reset_n};
 // Pocket menu settings from interact.json. Every entry is write-only and
 // persisted by APF, which writes it before reset exit and then once per frame.
 //   F0000030..3C  PGM DIP bits 0..3 (1 = switch On: service/test mode,
 //                 music off, voice off, free play)
+//   F0000040      pause while the Pocket menu is open (1 = on, the default)
 //   F0000050      reset game (action; any write)
 reg [3:0] slot_dip = 4'h0;
+reg       slot_menu_pause = 1'b1;
 reg       slot_reset_toggle = 1'b0;
 always @(posedge clk_74a)
     if (bridge_wr)
@@ -252,13 +276,14 @@ always @(posedge clk_74a)
             32'hF0000034: slot_dip[1] <= bridge_wr_data[0];
             32'hF0000038: slot_dip[2] <= bridge_wr_data[0];
             32'hF000003C: slot_dip[3] <= bridge_wr_data[0];
+            32'hF0000040: slot_menu_pause <= bridge_wr_data[0];
             32'hF0000050: slot_reset_toggle <= ~slot_reset_toggle;
             default: ;
         endcase
 // Quasi-static settings: a two-stage synchronizer is enough, as for the region.
-reg [4:0] settings_meta = 0, settings = 0;
+reg [5:0] settings_meta = 6'b100000, settings = 6'b100000;
 always @(posedge clk_sys) begin
-    settings_meta <= {slot_reset_toggle, slot_dip};
+    settings_meta <= {slot_menu_pause, slot_reset_toggle, slot_dip};
     settings <= settings_meta;
 end
 wire [7:0] game_dip = {4'h0, settings[3:0]};
@@ -271,9 +296,9 @@ always @(posedge clk_sys) begin
     else if (soft_reset_count != 0) soft_reset_count <= soft_reset_count - 1'b1;
 end
 wire soft_reset = soft_reset_count != 0;
-wire workram_ready;
 wire supported_type1 = board_cfg.flags == 0 && board_cfg.game == type1_game(board_cfg.game);
-wire reset = !workram_ready || !apf_run[1] || rom_load_busy || !supported_type1 || soft_reset;
+wire nv_hold;   // pgm_nvram: PGM held in reset while APF reads the save
+wire reset = !workram_ready || !apf_run[1] || rom_load_busy || !supported_type1 || soft_reset || nv_hold || !rtc_ready;
 // The game instance supplies the byte length before the deferred read.
 reg [7:0] slot_region = 8'hff;
 always @(posedge clk_74a)
@@ -499,14 +524,37 @@ always @(posedge clk_sys) begin
     end
 end
 
+// Work RAM as the APF nonvolatile slot 2 (bridge 0x20000000, 128 KiB).
+wire        nv_req, nv_we, nv_ack;
+wire [14:0] nv_addr;
+wire [31:0] nv_wdata, nv_rdata;
+wire        nv_snoop_we;
+wire [15:0] nv_snoop_addr, nv_snoop_data;
+wire [1:0]  nv_snoop_lanes;
+pgm_nvram nvram(
+    .bridge_clk(clk_74a), .bridge_wr, .bridge_rd, .bridge_addr, .bridge_wr_data,
+    .bridge_hit(nv_bridge_hit), .bridge_rd_data(nv_bridge_rd_data),
+    .sys_clk(clk_sys), .sys_reset(!pll_locked || !workram_ready), .pgm_in_reset(reset),
+    .snoop_we(nv_snoop_we), .snoop_addr(nv_snoop_addr), .snoop_data(nv_snoop_data), .snoop_lanes(nv_snoop_lanes),
+    .hold_pgm(nv_hold), .nv_req, .nv_we, .nv_addr, .nv_wdata, .nv_ack, .nv_rdata
+);
+
+// Pause while the Pocket menu is open (menu setting, on by default). PGM.sv stops the 68000, ARM, Z80,
+// sound and clock chip at the next frame boundary (MiSTer's OSD pause).
+(* async_reg = "true" *) reg [1:0] inmenu_sync = 0;
+always @(posedge clk_sys) inmenu_sync <= {inmenu_sync[0], osnotify_inmenu};
+wire menu_pause = inmenu_sync[1] && settings[5];
+
 PGM #(.ENABLE_SAVESTATES(1'b0)) pgm_inst(
     .sram_power_reset(!pll_locked), .workram_ready,
+    .nv_req, .nv_we, .nv_addr, .nv_wdata, .nv_ack, .nv_rdata,
+    .nv_snoop_we, .nv_snoop_addr, .nv_snoop_data, .nv_snoop_lanes,
     .sram_a, .sram_dq, .sram_oe_n, .sram_we_n, .sram_ub_n, .sram_lb_n,
     .clk_50m(clk_sys),
     .clk_arm25(clk_arm25),
     .reset(reset),
 
-    .pause(1'b0),
+    .pause(menu_pause),
 
     .nvram_wr(1'b0),
     .nvram_addr(17'd0),

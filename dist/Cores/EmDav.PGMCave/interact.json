@@ -15,40 +15,16 @@
         "value_off": 0
       },
       {
-        "name": "Free Play (DIP)",
-        "id": 4,
-        "type": "check",
-        "enabled": true,
-        "persist": true,
-        "writeonly": true,
-        "address": "0xF000003C",
-        "defaultval": 0,
-        "value": 1,
-        "value_off": 0
-      },
-      {
-        "name": "Music (DIP)",
+        "name": "Pause in Menu",
         "id": 2,
         "type": "check",
         "enabled": true,
         "persist": true,
         "writeonly": true,
-        "address": "0xF0000034",
+        "address": "0xF0000040",
         "defaultval": 1,
-        "value": 0,
-        "value_off": 1
-      },
-      {
-        "name": "Voice (DIP)",
-        "id": 3,
-        "type": "check",
-        "enabled": true,
-        "persist": true,
-        "writeonly": true,
-        "address": "0xF0000038",
-        "defaultval": 1,
-        "value": 0,
-        "value_off": 1
+        "value": 1,
+        "value_off": 0
       },
       {
         "name": "Reset Game",

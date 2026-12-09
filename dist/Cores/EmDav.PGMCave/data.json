@@ -23,6 +23,18 @@
         "address": "0x00000000",
         "deferload": true,
         "size_maximum": "0x02a84053"
+      },
+      {
+        "id": 2,
+        "name": "NVRAM",
+        "required": false,
+        "parameters": "0x4",
+        "nonvolatile": true,
+        "extensions": [
+          "sav"
+        ],
+        "address": "0x20000000",
+        "size_maximum": "0x20000"
       }
     ]
   }

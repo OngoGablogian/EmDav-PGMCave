@@ -23,6 +23,16 @@ module PGM #(
 )(
     input wire sram_power_reset,
     output wire workram_ready,
+    // NVRAM transfers between work RAM and the APF bridge (see pgm_work_sram)
+    input wire nv_req, nv_we,
+    input wire [14:0] nv_addr,
+    input wire [31:0] nv_wdata,
+    output wire nv_ack,
+    output wire [31:0] nv_rdata,
+    // every 68000 work RAM write (pgm_nvram keeps its first-KiB copy current)
+    output wire nv_snoop_we,
+    output wire [15:0] nv_snoop_addr, nv_snoop_data,
+    output wire [1:0] nv_snoop_lanes,
     output logic diag_fetch_seen,
     output logic [23:0] diag_fetch_addr,
     output wire [16:0] sram_a,
@@ -474,7 +484,12 @@ end
 wire irq6;
 wire irq4;
 
-wire clocks_enabled = ss_cpu_execute | ~paused;
+// Registered: the menu pause (pause input) makes this a live signal that fans
+// out to every clock enable, including the 68000's SDRAM request path. A
+// local register keeps it off the 50-to-100 MHz memory handoff; pausing and
+// resuming one clock later is harmless.
+logic clocks_enabled = 1'b1;
+always_ff @(posedge clk) clocks_enabled <= ss_cpu_execute | ~paused;
 
 //////////////////////////////////
 //// CLOCK ENABLES
@@ -621,6 +636,10 @@ pgm_work_sram work_ram (
     .cpu_selected(!cpu_as_n && !WORKRAMn), .address(workram_addr),
     .cpu_wdata(workram_data), .write_lanes({!workram_uds_n,!workram_lds_n}),
     .q(workram_q), .wait_cpu(workram_wait),
+    .ext_req(nv_req), .ext_we(nv_we), .ext_addr(nv_addr), .ext_wdata(nv_wdata),
+    .ext_ack(nv_ack), .ext_rdata(nv_rdata),
+    .snoop_we(nv_snoop_we), .snoop_addr(nv_snoop_addr), .snoop_data(nv_snoop_data),
+    .snoop_lanes(nv_snoop_lanes),
     .sram_a, .sram_dq, .sram_oe_n, .sram_we_n, .sram_ub_n, .sram_lb_n
 );
 

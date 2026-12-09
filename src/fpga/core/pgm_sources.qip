@@ -50,3 +50,4 @@ set_global_assignment -name VERILOG_FILE [file join $::quartus(qip_path) "../../
 set_global_assignment -name VERILOG_FILE [file join $::quartus(qip_path) "../../../vendor/pgm/rtl/tv80/tv80_core.v"]
 set_global_assignment -name VERILOG_FILE [file join $::quartus(qip_path) "../../../vendor/pgm/rtl/tv80/tv80_mcode.v"]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "pgm_work_sram.sv"]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "pgm_nvram.sv"]

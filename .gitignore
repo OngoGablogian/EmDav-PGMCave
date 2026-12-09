@@ -1,0 +1,10 @@
+src/fpga/db/
+src/fpga/incremental_db/
+src/fpga/output_files/
+src/fpga/*.qws
+src/fpga/greybox_tmp/
+dist/Cores/*/bitstream.rbf_r
+# Packed games and packer output never belong in the repo
+*.rom
+dist/Assets/igspgm/common/
+pack-results.json

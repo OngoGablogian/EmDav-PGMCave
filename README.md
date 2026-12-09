@@ -1,52 +1,67 @@
-# EmDav IGS PGM Type 1 for Analogue Pocket
+# IGS PolyGame Master CAVE core for Analogue Pocket
 
-The Type 1 arcade logic selects a cartridge address map and decryption key from the packed image header. Each game instance supplies the image length and region. Both core folders share an FPGA bitstream. The CAVE entry configures vertical video and the other entry configures horizontal video.
+A fork of EmDav's IGS PolyGame Master core for the Analogue Pocket, focused on the three CAVE shooters for the PGM:
 
-| Core entry | Game | Image |
+| Game | Set | Versions |
 | --- | --- | --- |
-| EmDav.PGMCave | Ketsui (2003.01.01 Master) | ket.rom |
-| EmDav.PGMCave | Espgaluda (2003.10.15 Master) | espgal.rom |
-| EmDav.PGMCave | DoDonPachi DaiOuJou (World, 2002.05.15 Master) | ddp3.rom |
-| EmDav.PGMType1 | Knights of Valour Super Heroes (ver. 104, China) | kovsh.rom |
-| EmDav.PGMType1 | Photo Y2K (ver. 105) | photoy2k.rom |
-| EmDav.PGMType1 | Puzzle Star (ver. 100MG, World) | puzlstar.rom |
-| EmDav.PGMType1 | Puzzli 2 (ver. 100, World) | puzzli2.rom |
-| EmDav.PGMType1 | Puzzli 2 (ver. 100, Taiwan) | puzzli2-tw.rom |
+| DoDonPachi Dai-Ou-Jou | `ddp3` | World and Japan releases, Black Label (all three), Blue Label Arrange |
+| Ketsui: Kizuna Jigoku Tachi | `ket` | Master versions, Arrange and Mr. Stoic hacks, IKD 2007 Special |
+| Espgaluda | `espgal` | 2003.10.15 Master |
 
-## Build and prepare game data
+Changes from EmDav's release:
 
-Use Quartus Prime Lite 23.1 with Cyclone V support and run Build.ps1. The build checks the fitter result and static timing at four operating corners before exporting one shared bitstream to both core folders.
+- **Test mode and reset** in the Pocket menu, which give access to each game's test menu (autofire, difficulty, continues and so on).
+- **NVRAM saving**, so test-menu settings and high scores survive power-off. This also lets the newer DOJ Black Label and the Blue Label Arrange boot, and keep booting after their settings are changed.
+- **Pause in Menu**: gameplay pauses while the Pocket menu is open (can be turned off).
+- **A running clock**: the PGM's clock chip starts from the Pocket's time and keeps running.
+- **Menu entries for every version**, named after their MRA files, with default NVRAM saves.
+- **A GitHub Actions build.**
 
-Use PowerShell and Node.js 22.16+ to prepare private images from your game and BIOS archives.
+## Installing
 
-```powershell
-./tools/Pack-PgmSets.ps1 -ArchiveDirectory C:/roms/pgm-archives -OutputDirectory C:/roms/pgm-packed
+Copy these folders from a build or release zip onto the SD card:
+
+- `Cores/EmDav.PGMCave`
+- `Platforms`
+- `Assets/igspgm/EmDav.PGMCave`
+- `Saves/igspgm/common`
+
+**Don't let the release's `Saves` replace saves already on your card**, or your settings and high scores will be lost. In Finder, choose **Skip** for those files.
+
+The games themselves are packed `.rom` images built from your own MAME ZIPs and placed in `Assets/igspgm/common`. The Python ROM builder in [`tools/rom_builder`](tools/rom_builder/README-pack_pgm.md) builds them for every version above and writes the menu entries and default saves too. It needs only Python 3.8 or newer:
+
+```
+python3 tools/rom_builder/pack_pgm.py <folder with your MAME ZIPs> <your SD card>
 ```
 
-The packer verifies individual chip CRCs and reports each output SHA-256 in pack-results.json. Verified images for the hardware test belong in Assets/igspgm/common. See sim/game/README.md for the board simulator and controls.
+It builds every PGM game it finds in your ZIPs, for all of EmDav's PGM cores; the CAVE core uses only the DoDonPachi DOJ, Ketsui and Espgaluda entries. `tools/Pack-PgmSets.ps1` is EmDav's original packer.
 
-## Credits
-
-Pocket integration by EmDav. The game manifests and arcade logic derive from MiSTer-devel/Arcade-IGSPGM_MiSTer at commit 6f757e42779a93e940134018c25f08aafaf95b93. See vendor/pgm/LICENSE and individual source headers. The Analogue framework and generated Intel FPGA files retain their original notices.
-
-## Pocket menu options (0.0.3)
-
-Both core folders now have Core Settings in the Pocket menu (`interact.json`). Every option is saved per core.
+## Pocket menu options
 
 | Option | What it does |
 | --- | --- |
-| Test Mode (DIP) | PGM DIP 1. Then use **Reset Game** to boot into the board's test menu. That is where the CAVE games keep their own settings, including autofire. |
-| Free Play / Music / Voice (DIP) | PGM DIPs 4, 2 and 3. Apply on the next reset. |
-| Reset Game | Resets the PGM without reloading the ROM. |
+| Test Mode (DIP) | PGM DIP 1. Turn it on, then use **Reset Game** to boot into the board's test menu, where the CAVE games keep their settings, including autofire. Turn it off and reset again to play. |
+| Pause in Menu | On by default: the game pauses while the Pocket menu is open. Turn it off to keep the game running behind the menu. |
+| Reset Game | Resets the PGM without reloading the ROM. With **Pause in Menu** on, the game starts again once the menu is closed. |
 
-The settings that the CAVE games keep in their test menu are still lost at power-off, because the core doesn't save the battery-backed work RAM yet.
+The Pocket remembers the two settings. The core also accepts PGM DIPs 2–4 (Music, Voice, Free Play) at `0xF0000034`–`0xF000003C`. They aren't in the menu because these games ignore them and keep those settings in their own test menu.
 
-## Building with GitHub Actions
+## NVRAM saving
 
-`.github/workflows/build.yml` installs Quartus Prime Lite 23.1std (Cyclone V only) in an Ubuntu 22.04 container and caches the install. It runs the same flow as `Build.ps1`:
+The PGM's 128 KiB work RAM is battery-backed on the real board, and the CAVE games keep their test-menu settings and high scores there. The core treats it as a nonvolatile data slot (slot 2, bridge address `0x20000000`). The Pocket loads it when a game starts and writes it back when you quit the core or power off. (The core doesn't support sleep.)
 
-1. map, fit and assemble;
-2. a separate `quartus_sta` run for each of the four corners in `tools/Check-Corner.tcl`;
-3. the fit, assembly and timing checks, then bit reversal, in `tools/finish_build.py`.
+- **File:** `Saves/igspgm/common/<set>.sav`, a 128 KiB work RAM image in the same layout as MAME and MiSTer `.nv` files (16-bit words, low byte first), so those can be copied over and renamed.
+- **Menu entries:** each one names its save file in slot 2.
+- **Swapping with MiSTer:** MiSTer `.nvm` files load on the Pocket once renamed to `<set>.sav`, and Pocket saves keep the same layout.
+- **Default saves:** DoDonPachi DOJ (every version) and Ketsui ship with MAME's default NVRAM as their first save. Espgaluda has no default, so it ships with a blank (all-zero) save instead: the Pocket only writes a save back to a file that already exists. The newer DOJ Black Label and the Blue Label Arrange show `ROM ERROR !` without their default.
+- **How saving works:** the core doesn't support sleep, so the Pocket only saves when the core is being left. Its first read of the slot holds the PGM in reset, which stops the 68000 and sprite DMA so work RAM can be streamed out unchanged. The Pocket buffers bridge reads: the word it stores for a read is the data the core shows at its next read, so `pgm_nvram.sv` latches each word on `bridge_rd` and holds it until then (as `core_bridge_cmd.v` does). Reads come back to back (about 500 ns per word), too fast to reach the SRAM, so they are answered from block RAM: the first KiB from a copy kept current by snooping every 68000 write to it (loading writes through to it too), and the rest from a 256-word ring that streams work RAM about 200 ns per word ahead of the Pocket and never overwrites a word the Pocket has not read yet. Every read of word 0 restarts the ring. The Pocket can pause mid-save while it writes the SD card, so the game stays stopped until reads have been idle for about 2 s. The core never touches work RAM while a game is running.
+- **Boot:** "boot done" waits for the work RAM clear, so a loaded save can't be wiped by it.
 
-The run uploads `dist/` (both core folders with `bitstream.rbf_r`) as an artifact. Pushing a `v*` tag also attaches a zip to the release. To build locally on Linux with Docker, run `tools/ci-build.sh`.
+## Clock and pause
+
+- **Clock:** the PGM's V3021 clock starts from the Pocket's time, which the Pocket sends once at boot, and then runs on its own. The game waits for that time (up to ~3 s).
+- **Pause:** with **Pause in Menu** on, opening the Pocket menu stops the 68000, protection ARM, Z80, sound and clock chip at the next frame boundary (the pause MiSTer uses for its OSD), and the game carries on from the same frame when the menu closes.
+
+## Credits
+
+Pocket integration by EmDav; this fork is based on his IGS PGM Type 1 Pocket core, which the CAVE games run on. The game manifests and arcade logic derive from MiSTer-devel/Arcade-IGSPGM_MiSTer at commit 6f757e42779a93e940134018c25f08aafaf95b93, as do the alternate-version MRAs in `tools/rom_builder/manifests`. See vendor/pgm/LICENSE and individual source headers. The Analogue framework and generated Intel FPGA files retain their original notices. See sim/game/README.md for the board simulator.

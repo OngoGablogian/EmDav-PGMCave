@@ -2,7 +2,7 @@
 """Cross-platform port of the checks at the end of Build.ps1 and of
 tools/Assert-PocketTiming.ps1: confirm the fit and assembly succeeded, confirm
 all four timing corners were measured after the fit with no negative slack,
-then bit-reverse ap_core.rbf into both core folders as bitstream.rbf_r."""
+then bit-reverse ap_core.rbf into the Cave core folder as bitstream.rbf_r."""
 
 import hashlib
 import os
@@ -11,7 +11,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPORTS = os.path.join(ROOT, "src", "fpga", "output_files")
-CORES = ("EmDav.PGMCave", "EmDav.PGMType1")
+CORES = ("EmDav.PGMCave",)   # the same bitstream also runs Type 1 games, but only Cave is shipped
 HEADER = "model\ttemperature_c\tvoltage_mv\tcheck\tclock\tslack_ns\tendpoint_tns_ns"
 KINDS = {"setup", "hold", "recovery", "removal", "mpw"}
 
