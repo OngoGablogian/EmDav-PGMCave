@@ -19,4 +19,9 @@ if {$::quartus(nameofexecutable) eq "quartus_fit"} {
     set pgm_board_clk [get_clocks -nowarn {ic|pll|mf_pllbase_inst|altera_pll_i|general[0].gpll~PLL_OUTPUT_COUNTER|divclk}]
     set pgm_memory_clk [get_clocks -nowarn {ic|pll|mf_pllbase_inst|altera_pll_i|general[1].gpll~PLL_OUTPUT_COUNTER|divclk}]
     set_clock_uncertainty -add -enable_same_physical_edge -hold -from $pgm_board_clk -to $pgm_memory_clk 0.35
+    # Same for the 50 MHz <-> ARM clock handoff (arm_rdata -> memReadDataReg
+    # missed hold by 1 ps at fast 0 C once the device was 98% full).
+    set pgm_arm_clk [get_clocks -nowarn {ic|pll|mf_pllbase_inst|altera_pll_i|general[5].gpll~PLL_OUTPUT_COUNTER|divclk}]
+    set_clock_uncertainty -add -enable_same_physical_edge -hold -from $pgm_board_clk -to $pgm_arm_clk 0.2
+    set_clock_uncertainty -add -enable_same_physical_edge -hold -from $pgm_arm_clk -to $pgm_board_clk 0.2
 }
