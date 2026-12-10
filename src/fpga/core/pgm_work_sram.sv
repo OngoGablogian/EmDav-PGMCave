@@ -226,13 +226,12 @@ module pgm_workram_ss #(parameter SS_IDX = 1) (
     input wire [15:0] rdata
 );
     reg done = 0;
-    reg [15:0] rdata_l = 0;
     always @(posedge clk) begin
         ssbus.setup(SS_IDX, 32'h0001_0000, 1);
         if (ssbus.access(SS_IDX)) begin
             if (done) begin
                 if (ssbus.write) ssbus.write_ack(SS_IDX);
-                else ssbus.read_response(SS_IDX, {48'd0, rdata_l});
+                else ssbus.read_response(SS_IDX, {48'd0, rdata});   // held by pgm_work_sram
             end else if (!req) begin
                 req <= 1;
                 we <= ssbus.write;
@@ -241,7 +240,6 @@ module pgm_workram_ss #(parameter SS_IDX = 1) (
             end else if (ack) begin
                 req <= 0;
                 done <= 1;
-                rdata_l <= rdata;
             end
         end else begin
             done <= 0;

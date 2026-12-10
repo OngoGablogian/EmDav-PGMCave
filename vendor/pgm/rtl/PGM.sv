@@ -209,6 +209,24 @@ ssbus_mux #(.COUNT(20)) ssmux(
     .masters(ssb)
 );
 
+// Pocket (CAVE games only): the IGS022 and IGS025 are never used, and the
+// normal build prunes them. Keep them off the savestate bus so they stay
+// pruned (memory_stream skips devices that don't answer). They get idle
+// buses of their own instead.
+ssbus_if ss_unused_025(), ss_unused_022(), ss_unused_022_lo(), ss_unused_022_hi();
+assign {ss_unused_025.data, ss_unused_025.addr, ss_unused_025.select} = 0;
+assign {ss_unused_025.write, ss_unused_025.read, ss_unused_025.query} = 0;
+assign {ss_unused_022.data, ss_unused_022.addr, ss_unused_022.select} = 0;
+assign {ss_unused_022.write, ss_unused_022.read, ss_unused_022.query} = 0;
+assign {ss_unused_022_lo.data, ss_unused_022_lo.addr, ss_unused_022_lo.select} = 0;
+assign {ss_unused_022_lo.write, ss_unused_022_lo.read, ss_unused_022_lo.query} = 0;
+assign {ss_unused_022_hi.data, ss_unused_022_hi.addr, ss_unused_022_hi.select} = 0;
+assign {ss_unused_022_hi.write, ss_unused_022_hi.read, ss_unused_022_hi.query} = 0;
+assign {ssb[SSIDX_IGS025].ack, ssb[SSIDX_IGS025].data_out} = 0;
+assign {ssb[SSIDX_IGS022].ack, ssb[SSIDX_IGS022].data_out} = 0;
+assign {ssb[SSIDX_IGS022_RAM_LO].ack, ssb[SSIDX_IGS022_RAM_LO].data_out} = 0;
+assign {ssb[SSIDX_IGS022_RAM_HI].ack, ssb[SSIDX_IGS022_RAM_HI].data_out} = 0;
+
 always_ff @(posedge clk) begin
     ssb[SSIDX_GLOBAL].setup(SSIDX_GLOBAL, 1, 2); // 1, 32-bit value
     if (ssb[SSIDX_GLOBAL].access(SSIDX_GLOBAL)) begin
@@ -1036,7 +1054,7 @@ igs025 #(.SS_IDX(SSIDX_IGS025)) igs025(
 
     .trigger(prot_trigger),
 
-    .ssbus(ssb[SSIDX_IGS025])
+    .ssbus(ss_unused_025)
 );
 
 igs022 #(
@@ -1064,9 +1082,9 @@ igs022 #(
     .cache_rdata(prot_cache_rdata),
     .cache_ready(prot_cache_ready),
 
-    .ssbus(ssb[SSIDX_IGS022]),
-    .ss_ram_lo(ssb[SSIDX_IGS022_RAM_LO]),
-    .ss_ram_hi(ssb[SSIDX_IGS022_RAM_HI])
+    .ssbus(ss_unused_022),
+    .ss_ram_lo(ss_unused_022_lo),
+    .ss_ram_hi(ss_unused_022_hi)
 );
 
 // IGS027A ARM7 protection (pgm_arm type1/2/3).  TYPE1 (kovsh/photoy2k).
