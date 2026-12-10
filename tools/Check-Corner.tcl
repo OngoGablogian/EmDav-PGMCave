@@ -39,6 +39,12 @@ foreach kind {setup hold recovery removal mpw} {
     if {!$observed} {error "No measurable paths for $model $temp $kind"}
 }
 close $summary
+# On a failure, print the worst paths so the build log shows which ones.
+if {[llength $failures]} {
+    foreach kind {setup hold} {
+        report_timing -$kind -npaths 10 -detail path_only -stdout
+    }
+}
 file rename -force "$prefix.tsv.tmp" "$prefix.tsv"
 delete_timing_netlist
 project_close

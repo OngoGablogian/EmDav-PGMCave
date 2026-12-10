@@ -17,7 +17,9 @@
 // at a time while the PGM is paused for a save or restore, using the 68000
 // read/write timing. The pause can freeze the 68000 mid-cycle, leaving its
 // cycle selected in DONE, so an ss access may also start from DONE and goes
-// back there. ss reads have their own data register, so the 68000's is kept.
+// back there. ss reads land in ext_rdata[15:0] (the ext port only runs with
+// the PGM in reset, ss only while it runs), so the 68000's read data is kept
+// and no new register samples the SRAM pins (they have tight I/O timing).
 // Restore writes are snooped like 68000 writes.
 module pgm_work_sram(
     input wire clk, reset, power_reset, dma, cpu_selected,
@@ -39,7 +41,7 @@ module pgm_work_sram(
     input wire ss_req, ss_we,
     input wire [15:0] ss_addr, ss_wdata,
     output logic ss_ack = 0,                 // one clock when an ss access completes
-    output logic [15:0] ss_rdata = 0,
+    output wire [15:0] ss_rdata,
     output wire [16:0] sram_a, inout wire [15:0] sram_dq,
     output wire sram_oe_n, sram_we_n, sram_ub_n, sram_lb_n
 );
@@ -57,6 +59,7 @@ module pgm_work_sram(
     logic ss_cycle = 0;        // the current read/write cycle is an ss access
     logic ss_ret_done = 0;     // ...started from DONE: return there afterwards
     wire  ss_start = ss_req && !ss_ack && !dma && !reset && ready;
+    assign ss_rdata = ext_rdata[15:0];
     wire ext_state = state == EXT_READ || state == EXT_SETUP ||
                      state == EXT_WRITE || state == EXT_HOLD;
     wire ext_writing = state == EXT_SETUP || state == EXT_WRITE || state == EXT_HOLD;
@@ -124,7 +127,7 @@ module pgm_work_sram(
                 count <= count+1'b1;
                 if (count == 3) begin
                     if (ss_cycle) begin
-                        ss_rdata <= sram_dq;
+                        ext_rdata[15:0] <= sram_dq;
                         ss_ack <= 1;
                         ss_cycle <= 0;
                         state <= ss_ret_done ? DONE : IDLE;
