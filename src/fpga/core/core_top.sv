@@ -139,7 +139,10 @@ assign port_tran_sck = 1'bz;     assign port_tran_sck_dir = 1'b0;
 assign port_tran_sd = 1'bz;      assign port_tran_sd_dir = 1'b0;
 
 
-// CRAM1 holds the savestate blob (ss_memory, below).
+assign cram1_a = 6'h0;     assign cram1_dq = 16'hZZZZ;
+assign cram1_clk = 1'b0;   assign cram1_adv_n = 1'b1;  assign cram1_cre = 1'b0;
+assign cram1_ce0_n = 1'b1; assign cram1_ce1_n = 1'b1;  assign cram1_oe_n = 1'b1;
+assign cram1_we_n = 1'b1;  assign cram1_ub_n = 1'b1;   assign cram1_lb_n = 1'b1;
 
 
 assign dbg_tx = 1'bZ; assign user1 = 1'bZ; assign aux_scl = 1'bZ; assign vpll_feed = 1'bZ;
@@ -407,18 +410,14 @@ pgm_pocket_sdram sdram
     .ch5_req(sdr_ch5_req),
     .ch5_ack(sdr_ch5_ack)
 );
-ddr_if ddr_host(), ddr_romload_loader(), ddr_f2();
-ddr_mux protect_bus(.clk(clk_sys), .x(ddr_host), .a(ddr_f2), .b(ddr_romload_loader));
+// CRAM0 also holds the savestate blob (SS_DDR_BASE = 0x3CE00000, free space).
+// The PGM's savestate engine reaches it through ddr_f2 like its caches; the
+// APF bridge side (pgm_savestate) shares the ROM loader's port, which is idle
+// once the game is loaded.
+ddr_if ddr_host(), ddr_romload_loader(), ddr_f2(), ddr_load_or_ss(), ss_mem_bridge();
+ddr_mux load_or_ss(.clk(clk_sys), .x(ddr_load_or_ss), .a(ddr_romload_loader), .b(ss_mem_bridge));
+ddr_mux protect_bus(.clk(clk_sys), .x(ddr_host), .a(ddr_f2), .b(ddr_load_or_ss));
 pgm_pocket_ddr protect_memory(.clk(clk_sys), .reset(!pll_locked), .bus(ddr_host), .*);
-
-// Savestates (Pocket Memories): the blob lives in CRAM1, shared between the
-// PGM's savestate engine and the APF bridge side (pgm_savestate).
-ddr_if ss_mem_host(), ss_mem_pgm(), ss_mem_bridge();
-ddr_mux ss_bus(.clk(clk_sys), .x(ss_mem_host), .a(ss_mem_pgm), .b(ss_mem_bridge));
-pgm_pocket_ddr #(.PAGE(8'h3E)) ss_memory(.clk(clk_sys), .reset(!pll_locked), .bus(ss_mem_host),
-    .cram0_a(cram1_a), .cram0_dq(cram1_dq), .cram0_wait(cram1_wait), .cram0_clk(cram1_clk),
-    .cram0_adv_n(cram1_adv_n), .cram0_cre(cram1_cre), .cram0_ce0_n(cram1_ce0_n), .cram0_ce1_n(cram1_ce1_n),
-    .cram0_oe_n(cram1_oe_n), .cram0_we_n(cram1_we_n), .cram0_ub_n(cram1_ub_n), .cram0_lb_n(cram1_lb_n));
 wire       ss_do_save, ss_do_restore;
 wire [3:0] ss_state;
 pgm_savestate savestate(
@@ -647,7 +646,6 @@ PGM #(.ENABLE_SAVESTATES(1'b1)) pgm_inst(
     .sdr_arom_ack(sdr_ch5_ack),
 
     .ddr(ddr_f2),
-    .ss_ddr(ss_mem_pgm),
 
     .ss_index(2'b0),
     .ss_do_save(ss_do_save),

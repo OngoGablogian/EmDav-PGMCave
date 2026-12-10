@@ -23,12 +23,6 @@ set_multicycle_path -setup -end 2 -from [get_clocks pgm_dram] -to $pgm_read_samp
 set pgm_cram_out [get_ports {cram0_dq[*] cram0_a[*] cram0_oe_n cram0_we_n cram0_adv_n cram0_ce0_n cram0_ce1_n cram0_cre cram0_lb_n cram0_ub_n}]
 set_max_delay 14.0 -from [get_registers {*|protect_memory|*}] -to $pgm_cram_out
 set_max_delay 8.0 -from [get_ports {cram0_dq[*]}] -to [get_registers {*|protect_memory|read_data[*]}]
-# CRAM1 (same part) holds savestates: ss_memory, the same controller. Its pins
-# sit in another bank, so allow 16 ns out / 10 ns in (26 of the 30 ns left
-# by the 100 ns read window; address hold 20 - 16 = 4 ns >= tAVH).
-set pgm_cram1_out [get_ports {cram1_dq[*] cram1_a[*] cram1_oe_n cram1_we_n cram1_adv_n cram1_ce0_n cram1_ce1_n cram1_cre cram1_lb_n cram1_ub_n}]
-set_max_delay 16.0 -from [get_registers {*|ss_memory|*}] -to $pgm_cram1_out
-set_max_delay 10.0 -from [get_ports {cram1_dq[*]}] -to [get_registers {*|ss_memory|read_data[*]}]
 # AS6C2016-55BIN async SRAM; 4 board clocks per DMA word gives 80 ns.
 # 80 - 11 - 10 = 59 ns for SRAM tAA=55 and PCB propagation.
 set_max_delay 11.0 -from [get_registers {*|pgm_inst|*}] -to [get_ports {sram_a[*] sram_dq[*] sram_oe_n sram_we_n sram_lb_n sram_ub_n}]

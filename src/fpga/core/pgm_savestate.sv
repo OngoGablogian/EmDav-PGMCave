@@ -3,28 +3,28 @@
 //
 // The MiSTer savestate logic in PGM.sv (memory_stream / save_state_data)
 // gathers the whole machine state into one blob and scatters it back. On
-// MiSTer the blob lives in DDR at SS_DDR_BASE; here it lives in CRAM1, which
-// the core does not otherwise use (pgm_pocket_ddr with PAGE 0x3E, so the
-// MiSTer address 0x3E00_0000 is CRAM1 word 0). The blob is byte-for-byte a
-// MiSTer .ss file: 64-bit little-endian words, header first.
+// MiSTer the blob lives in DDR at SS_DDR_BASE; here SS_DDR_BASE points at free
+// space in CRAM0 (0x3CE0_0000), behind the same controller as the protection
+// caches. The blob is byte-for-byte a MiSTer .ss file: 64-bit little-endian
+// words, header first.
 //
 // APF sees the blob at bridge address BASE (0x4000_0000):
 //   Save (0x00A0 start): pause the PGM (ss_do_save), wait for the state
-//     machine to finish writing CRAM1, check the header (fixed size), then
+//     machine to finish writing CRAM0, check the header (fixed size), then
 //     answer APF's reads from a 256-word ring that is filled ahead of APF
-//     from CRAM1 (as pgm_nvram does for the work RAM). APF reads at its own
-//     pace with no flow control; the ring holds 256 words of lead and CRAM1
+//     from CRAM0 (as pgm_nvram does for the work RAM). APF reads at its own
+//     pace with no flow control; the ring holds 256 words of lead and CRAM0
 //     refills it far faster than APF has read so far on this core.
 //   Load: APF writes the blob before it sends 0x00A4. Writes land in a
 //     256-word buffer (indexed by address; a write to word 0 starts a new
-//     blob) that is copied to CRAM1 in 64-bit words as they arrive. On 0x00A4
+//     blob) that is copied to CRAM0 in 64-bit words as they arrive. On 0x00A4
 //     the rest is copied and the PGM restores (ss_do_restore).
 //
 // Bridge data is big-endian: bridge word N holds blob bytes 4N..4N+3 in bits
-// 31:24..7:0, so each 32-bit half of a CRAM1 word is byte-swapped.
+// 31:24..7:0, so each 32-bit half of a CRAM0 word is byte-swapped.
 module pgm_savestate #(
     parameter [31:0] BASE     = 32'h4000_0000,   // bridge window (1 MiB)
-    parameter [31:0] MEM_BASE = 32'h3E00_0000,   // blob address on the ss memory
+    parameter [31:0] MEM_BASE = 32'h3CE0_0000,   // = SS_DDR_BASE (system_consts)
     // Every CAVE game has the same hardware, so the blob always has the same
     // size (both MiSTer states checked: 658,264 bytes). A fixed size keeps
     // this small; a save or load of any other size reports an error.
@@ -59,7 +59,7 @@ module pgm_savestate #(
     output reg         ss_do_save = 0,
     output reg         ss_do_restore = 0,
     input  wire  [3:0] ss_state,         // PGM ss state machine, 0 = idle
-    ddr_if.to_host     mem               // ss memory (CRAM1), shared with PGM via ddr_mux
+    ddr_if.to_host     mem               // ss memory (CRAM0), shared with PGM via ddr_mux
 );
     function automatic [31:0] bswap(input [31:0] w);
         bswap = {w[7:0], w[15:8], w[23:16], w[31:24]};
@@ -83,8 +83,8 @@ module pgm_savestate #(
     assign bridge_hit = bridge_addr[31:20] == BASE[31:20];
     wire [17:0] word_index = bridge_addr[19:2];
 
-    reg [31:0] ld_buf [0:255];     // load: bridge writes -> sys copies to CRAM1
-    reg [31:0] sv_ring [0:255];    // save: sys fills from CRAM1 -> bridge reads
+    reg [31:0] ld_buf [0:255];     // load: bridge writes -> sys copies to CRAM0
+    reg [31:0] sv_ring [0:255];    // save: sys fills from CRAM0 -> bridge reads
     reg [31:0] ring_q = 0;
 
     reg [17:0] wr_count_gray = 0;  // Gray code of (last written word + 1)
@@ -168,11 +168,7 @@ module pgm_savestate #(
     wire [17:0] wr_count = gray2bin(wr_gray_sync);
     wire [17:0] last_read = gray2bin(rd_gray_sync);
 
-    // Save ring and load buffer ports
-    reg        ring_we = 0;
-    reg  [7:0] ring_waddr = 0;
-    reg [31:0] ring_wdata = 0;
-    always @(posedge sys_clk) if (ring_we) sv_ring[ring_waddr] <= ring_wdata;
+    // Load buffer read port (the save ring's write port is below the FSM state)
     reg  [7:0] ld_raddr = 0;
     reg [31:0] ld_q = 0;
     always @(posedge sys_clk) ld_q <= ld_buf[ld_raddr];
@@ -182,11 +178,7 @@ module pgm_savestate #(
     assign mem.byteenable = 8'hFF;
     reg mem_acquire = 0;
     assign mem.acquire = mem_acquire;
-    reg [31:0] mem_addr = 0;
-    reg [63:0] mem_wdata = 0;
     reg mem_read = 0, mem_write = 0;
-    assign mem.addr = mem_addr;
-    assign mem.wdata = mem_wdata;
     assign mem.read = mem_read;
     assign mem.write = mem_write;
 
@@ -208,18 +200,31 @@ module pgm_savestate #(
         S_LOAD_RUN   = 5'd15,
         S_FAIL       = 5'd16;
     reg [4:0] state = S_IDLE;
+    wire draining = state == S_DRAIN_WR || state == S_DRAIN_WAIT;
 
     reg        cmd_seen = 0, ld_start_seen = 0;
-    reg        serving = 0;          // a save is in CRAM1 and being read out
+    reg        serving = 0;          // a save is in CRAM0 and being read out
     reg [17:0] fill_index = 0;       // next blob word (32-bit) to put in the ring
     reg        loading = 0;          // a blob is being written by APF
-    reg [17:0] drain_index = 0;      // next blob word to copy to CRAM1
+    reg [17:0] drain_index = 0;      // next blob word to copy to CRAM0
     reg [3:0]  settle = 0;
-    reg [20:0] quiet = 0;            // ~42 ms without bridge writes
+    reg [19:0] quiet = 0;            // ~21 ms without bridge writes
     reg [17:0] quiet_count = 0;
     reg [26:0] timeout = 0;          // ~2.7 s at 50 MHz
     reg [31:0] drain_lo = 0;
-    reg [63:0] fill_data = 0;
+
+    // Memory address and write data come straight from the indices and the
+    // load buffer (the controller latches them when it takes the request).
+    // The header is read with fill_index = 0.
+    assign mem.addr  = MEM_BASE + {draining ? drain_index : fill_index, 2'b00};
+    assign mem.wdata = {bswap(ld_q), bswap(drain_lo)};
+
+    // Save ring write port: both halves of a CRAM word, straight from the
+    // controller's read data (it holds until the next read).
+    wire       ring_we    = (state == S_FILL_WAIT && mem.rdata_ready) || state == S_FILL_HI;
+    wire [7:0] ring_waddr = {fill_index[7:1], state == S_FILL_HI};
+    wire [31:0] ring_wdata = state == S_FILL_HI ? bswap(mem.rdata[63:32]) : bswap(mem.rdata[31:0]);
+    always @(posedge sys_clk) if (ring_we) sv_ring[ring_waddr] <= ring_wdata;
 
     wire fill_room = {1'b0, fill_index} + 19'd1 < {1'b0, last_read} + 19'd256;
     wire fill_wanted = serving && fill_index < WORDS && fill_room;
@@ -240,7 +245,6 @@ module pgm_savestate #(
     endtask
 
     always @(posedge sys_clk) begin
-        ring_we <= 0;
         if (settle != 0) settle <= settle - 1'b1;
 
         // A write to word 0: a new blob is arriving.
@@ -284,6 +288,7 @@ module pgm_savestate #(
                         serving <= 0;
                         loading <= 0;
                         sv_epoch <= ~sv_epoch;
+                        fill_index <= 0;
                         ss_do_save <= 1;
                         state <= S_SAVE_REQ;
                     end
@@ -313,7 +318,6 @@ module pgm_savestate #(
                 end else if (&timeout) fail();
             end
             S_HDR_RD: if (!mem.busy) begin
-                mem_addr <= MEM_BASE;
                 mem_read <= 1;
                 state <= S_HDR_WAIT;
             end
@@ -324,7 +328,6 @@ module pgm_savestate #(
                     // after the header (includes the end marker)
                     if (mem.rdata[63:32] != {14'd0, WORDS - 18'd2}) fail();
                     else begin
-                        fill_index <= 0;
                         serving <= 1;
                         mem_acquire <= 0;
                         state <= S_IDLE;
@@ -332,24 +335,14 @@ module pgm_savestate #(
                 end
             end
             S_FILL_RD: if (!mem.busy) begin
-                mem_addr <= MEM_BASE + {fill_index, 2'b00};
                 mem_read <= 1;
                 state <= S_FILL_WAIT;
             end
             S_FILL_WAIT: begin
                 if (!mem.busy) mem_read <= 0;
-                if (mem.rdata_ready) begin
-                    fill_data <= mem.rdata;
-                    ring_we <= 1;
-                    ring_waddr <= fill_index[7:0];
-                    ring_wdata <= bswap(mem.rdata[31:0]);
-                    state <= S_FILL_HI;
-                end
+                if (mem.rdata_ready) state <= S_FILL_HI;   // low half written now
             end
-            S_FILL_HI: begin
-                ring_we <= 1;
-                ring_waddr <= fill_index[7:0] + 8'd1;
-                ring_wdata <= bswap(fill_data[63:32]);
+            S_FILL_HI: begin                            // high half written now
                 fill_index <= fill_index + 18'd2;
                 // The ring now holds the first 256 words (or the whole blob):
                 // APF may start reading.
@@ -363,7 +356,7 @@ module pgm_savestate #(
             end
 
             // ---------------- load ----------------
-            // Copy two buffered words into one CRAM1 word.
+            // Copy two buffered words into one CRAM0 word.
             S_DRAIN_A: begin
                 ld_raddr <= drain_index[7:0] + 8'd1;
                 state <= S_DRAIN_B;
@@ -373,8 +366,6 @@ module pgm_savestate #(
                 state <= S_DRAIN_WR;                 // ld_q now holds word drain_index+1
             end
             S_DRAIN_WR: if (!mem.busy) begin
-                mem_addr <= MEM_BASE + {drain_index, 2'b00};
-                mem_wdata <= {bswap(ld_q), bswap(drain_lo)};
                 mem_write <= 1;
                 state <= S_DRAIN_WAIT;
             end

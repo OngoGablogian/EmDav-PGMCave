@@ -69,11 +69,12 @@ The PGM's 128 KiB work RAM is battery-backed on the real board, and the CAVE gam
 Experimental. The Pocket's **Memories** save and load the whole machine with the MiSTer core's save-state logic, which this core now builds in.
 
 - **What's saved:** everything the MiSTer save state holds: 68000 work RAM, video, palette and sound RAM, the Z80, ICS2115, IGS023/026/025/022 and the protection ARM. A state is about 643 KiB, laid out exactly like a MiSTer `.ss` file.
-- **Where it lives:** the state is built in CRAM1 (the Pocket's second PSRAM, unused until now). On MiSTer it goes to DDR; the address the save logic uses there (`0x3E000000`) is CRAM1's first word here.
-- **Saving:** the core pauses the game (as the MiSTer OSD does), writes the state to CRAM1 and checks its header. All three games have the same hardware, so a state is always 658,264 bytes; the core uses that fixed size and reports an error for anything else. The Pocket then reads it from bridge address `0x40000000`, served from a 256-word ring that is refilled from CRAM1 ahead of the Pocket, as for NVRAM.
-- **Loading:** the Pocket writes the state to `0x40000000`. It is copied to CRAM1 as it arrives, then the core restores it and the game carries on from the saved frame.
+- **Where it lives:** the state is built in free space in CRAM0, the PSRAM that already holds the protection ARM's ROM and RAM (`0x3CE00000`; MiSTer uses DDR at `0x3E000000`).
+- **Saving:** the core pauses the game (as the MiSTer OSD does), writes the state to CRAM0 and checks its header. All three games have the same hardware, so a state is always 658,264 bytes; the core uses that fixed size and reports an error for anything else. The Pocket then reads it from bridge address `0x40000000`, served from a 256-word ring that is refilled from CRAM0 ahead of the Pocket, as for NVRAM.
+- **Loading:** the Pocket writes the state to `0x40000000`. It is copied to CRAM0 as it arrives, then the core restores it and the game carries on from the saved frame.
 - **Work RAM:** it lives in the Pocket's SRAM rather than block RAM, so save-state accesses go through the SRAM controller's own port instead of MiSTer's block-RAM adaptor. Loading a state also loads its high scores and settings, which then reach the `.sav` file.
-- **Files:** `pgm_savestate.sv` (bridge side, CRAM1 copy, Pocket commands), `pgm_work_sram.sv` (work RAM port), `vendor/pgm/rtl/PGM.sv` (save logic on its own CRAM1 port).
+- **Fitting it in:** the save logic is large for the Pocket's FPGA. The IGS022, IGS025 and ASIC3 protection chips (used by other PGM games, never by the CAVE ones) are kept out of it so synthesis still removes them, as is the protection ARM's second shared-RAM chip (type 3 boards only, saved as zeros), and the core builds with Quartus's `BALANCED` optimization mode instead of `AGGRESSIVE PERFORMANCE`.
+- **Files:** `pgm_savestate.sv` (bridge side, CRAM0 copy, Pocket commands), `pgm_work_sram.sv` (work RAM port), `vendor/pgm/rtl/PGM.sv`, `igs027a.sv` and `system_consts.sv` (save logic trimmed to the CAVE hardware).
 
 ## Loading games
 

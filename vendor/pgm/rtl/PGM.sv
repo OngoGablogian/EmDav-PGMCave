@@ -93,8 +93,6 @@ module PGM #(
     input             sdr_audio_ack,
 
     ddr_if.to_host    ddr,
-    // Pocket: savestate blobs live in their own memory (CRAM1), not on ddr
-    ddr_if.to_host    ss_ddr,
 
     output logic [15:0] audio_out,
     input       [1:0] audio_filter_en,
@@ -188,7 +186,9 @@ wire [15:0] cpu_data_out;
 wire [22:0] cpu_addr;
 wire [23:0] cpu_word_addr /* verilator public_flat */ = { cpu_addr, 1'b0 };
 wire IACKn = ~&cpu_fc;
-wire asic3_cs_n = !((cpu_word_addr[23:4] == 20'hc0400) && (~&cpu_ds_n));
+// Pocket (CAVE games only): the ASIC3 (Oriental Legend) is never present, so
+// it is never selected and synthesis removes it.
+wire asic3_cs_n = 1'b1;
 /////////////////////////////
 
 
@@ -209,11 +209,14 @@ ssbus_mux #(.COUNT(20)) ssmux(
     .masters(ssb)
 );
 
-// Pocket (CAVE games only): the IGS022 and IGS025 are never used, and the
-// normal build prunes them. Keep them off the savestate bus so they stay
+// Pocket (CAVE games only): the IGS022, IGS025 and ASIC3 are never used, and
+// the normal build prunes them. Keep them off the savestate bus so they stay
 // pruned (memory_stream skips devices that don't answer). They get idle
 // buses of their own instead.
-ssbus_if ss_unused_025(), ss_unused_022(), ss_unused_022_lo(), ss_unused_022_hi();
+ssbus_if ss_unused_025(), ss_unused_022(), ss_unused_022_lo(), ss_unused_022_hi(), ss_unused_asic3();
+assign {ss_unused_asic3.data, ss_unused_asic3.addr, ss_unused_asic3.select} = 0;
+assign {ss_unused_asic3.write, ss_unused_asic3.read, ss_unused_asic3.query} = 0;
+assign {ssb[SSIDX_ASIC3].ack, ssb[SSIDX_ASIC3].data_out} = 0;
 assign {ss_unused_025.data, ss_unused_025.addr, ss_unused_025.select} = 0;
 assign {ss_unused_025.write, ss_unused_025.read, ss_unused_025.query} = 0;
 assign {ss_unused_022.data, ss_unused_022.addr, ss_unused_022.select} = 0;
@@ -997,7 +1000,7 @@ pgm_asic3 #(.SS_IDX(SSIDX_ASIC3)) asic3(
     .cpu_rw(cpu_rw),
     .cpu_cs_n(asic3_cs_n),
 
-    .ssbus(ssb[SSIDX_ASIC3])
+    .ssbus(ss_unused_asic3)
 );
 
 // ---- Shared DDR protection cache --------------------------------------------
@@ -1354,7 +1357,7 @@ save_state_data save_state_data(
     .clk,
     .reset(0),
 
-    .ddr(ss_ddr),
+    .ddr(ddr_ss),
 
     .index(ss_index),
     .read_start(ss_read),
@@ -1367,10 +1370,7 @@ end else begin : no_savestates
     assign ss_busy = 0;
     assign {ssbus.data, ssbus.addr, ssbus.select} = 0;
     assign {ssbus.write, ssbus.read, ssbus.query} = 0;
-    assign {ss_ddr.acquire, ss_ddr.read, ss_ddr.write} = 0;
-    assign {ss_ddr.addr, ss_ddr.wdata, ss_ddr.byteenable, ss_ddr.burstcnt} = 0;
+    assign {ddr_ss.acquire, ddr_ss.read, ddr_ss.write} = 0;
+    assign {ddr_ss.addr, ddr_ss.wdata, ddr_ss.byteenable, ddr_ss.burstcnt} = 0;
 end endgenerate
-// ddr_ss (the top-priority client of ddr_mux_hi) is unused on Pocket.
-assign {ddr_ss.acquire, ddr_ss.read, ddr_ss.write} = 0;
-assign {ddr_ss.addr, ddr_ss.wdata, ddr_ss.byteenable, ddr_ss.burstcnt} = 0;
 endmodule

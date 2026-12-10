@@ -36,7 +36,8 @@ package system_consts;
     parameter int SSIDX_IGS027A_XOR   = 17;   // exrom XOR table (1KB)
     parameter int SSIDX_VERSION       = 18;   // build-version stamp (informational)
 
-    parameter bit [31:0] SS_DDR_BASE         = 32'h3E00_0000;
+    // Pocket: savestates live in free CRAM0 space (MiSTer: 0x3E00_0000).
+    parameter bit [31:0] SS_DDR_BASE         = 32'h3CE0_0000;
     // Free DDR window (was the sprite A-ROM, now moved to SDRAM).
     parameter bit [31:0] CART_A_ROM_DDR_BASE = 32'h3800_0000;
     parameter bit [31:0] DOWNLOAD_DDR_BASE   = 32'h3000_0000;
