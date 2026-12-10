@@ -22,8 +22,8 @@
 //     and every 68000 write to the first KiB is snooped into it (the 68000 is
 //     the only writer of work RAM; DMA only reads it);
 //   - every later word from a 256-word ring that is filled ahead of APF.
-// The core does not support sleep, so a save only happens when the core is
-// being left. The first read therefore holds the PGM in reset (hold_pgm):
+// A save happens when the core is being left (or, with sleep, as the Pocket
+// sleeps). The first read holds the PGM in reset (hold_pgm):
 // the 68000 and the IGS023 DMA stop at once and work RAM belongs to the ring
 // filler, which streams it at about 200 ns per word while APF is still on the
 // first KiB. A Gray-coded copy of APF's read position keeps the filler from

@@ -213,7 +213,9 @@ module pgm_savestate #(
     reg [3:0]  settle = 0;
     reg [19:0] quiet = 0;            // ~21 ms without bridge writes
     reg [17:0] quiet_count = 0;
-    reg [26:0] timeout = 0;          // ~2.7 s at 50 MHz
+    reg [30:0] timeout = 0;          // low 27 bits: ~2.7 s at 50 MHz; all 31: ~43 s
+    wire timed_out = &timeout[26:0];
+    wire long_timed_out = &timeout;
     reg [31:0] drain_lo = 0;
 
     // Memory address and write data come straight from the indices and the
@@ -311,14 +313,14 @@ module pgm_savestate #(
                 if (ss_state != 0) begin
                     ss_do_save <= 0;
                     state <= S_SAVE_RUN;
-                end else if (&timeout) fail();
+                end else if (timed_out) fail();
             end
             S_SAVE_RUN: begin
                 timeout <= timeout + 1'b1;
                 if (ss_state == 0) begin
                     mem_acquire <= 1;
                     state <= S_HDR_RD;
-                end else if (&timeout) fail();
+                end else if (timed_out) fail();
             end
             S_HDR_RD: if (!mem.busy) begin
                 mem_read <= 1;
@@ -390,13 +392,16 @@ module pgm_savestate #(
                 end else if (!(&quiet)) quiet <= quiet + 1'b1;
                 // APF writes the blob before it sends 0x00A4; should it come
                 // first, wait for the blob (APF may pause between writes).
-                if (&timeout) fail();
+                // On wake from sleep (or a Memory for another game) APF
+                // restarts the core first and may ask before the game is
+                // loaded and running: wait for it (ROM loading takes a while).
+                if (long_timed_out) fail();
                 else if (drain_wanted) begin
                     mem_acquire <= 1;
                     ld_raddr <= drain_index[7:0];
                     state <= S_DRAIN_A;
-                end else if (loading && &quiet && settle == 0) begin
-                    if (!pgm_running || wr_count != WORDS || drain_index != WORDS) fail();
+                end else if (loading && &quiet && settle == 0 && pgm_running) begin
+                    if (wr_count != WORDS || drain_index != WORDS) fail();
                     else begin
                         loading <= 0;
                         ss_do_restore <= 1;
@@ -410,7 +415,7 @@ module pgm_savestate #(
                 if (ss_state != 0) begin
                     ss_do_restore <= 0;
                     state <= S_LOAD_RUN;
-                end else if (&timeout) fail();
+                end else if (timed_out) fail();
             end
             S_LOAD_RUN: begin
                 timeout <= timeout + 1'b1;
@@ -418,7 +423,7 @@ module pgm_savestate #(
                     st_busy <= 0;
                     st_ok <= 1;
                     state <= S_IDLE;
-                end else if (&timeout) fail();
+                end else if (timed_out) fail();
             end
 
             default: fail();
