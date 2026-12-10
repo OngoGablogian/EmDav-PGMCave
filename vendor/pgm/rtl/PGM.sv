@@ -214,6 +214,14 @@ ssbus_mux #(.COUNT(20)) ssmux(
 // pruned (memory_stream skips devices that don't answer). They get idle
 // buses of their own instead.
 ssbus_if ss_unused_025(), ss_unused_022(), ss_unused_022_lo(), ss_unused_022_hi(), ss_unused_asic3();
+// The ICS2115 is used, but its state is left out to save logic (Pocket FPGA
+// space): it keeps running through a load with its timer setup intact (the
+// game is the same), and the restored Z80 driver drives it on from there.
+// Notes playing when the state was saved may glitch briefly after a load.
+ssbus_if ss_unused_ics2115();
+assign {ss_unused_ics2115.data, ss_unused_ics2115.addr, ss_unused_ics2115.select} = 0;
+assign {ss_unused_ics2115.write, ss_unused_ics2115.read, ss_unused_ics2115.query} = 0;
+assign {ssb[SSIDX_ICS2115].ack, ssb[SSIDX_ICS2115].data_out} = 0;
 assign {ss_unused_asic3.data, ss_unused_asic3.addr, ss_unused_asic3.select} = 0;
 assign {ss_unused_asic3.write, ss_unused_asic3.read, ss_unused_asic3.query} = 0;
 assign {ssb[SSIDX_ASIC3].ack, ssb[SSIDX_ASIC3].data_out} = 0;
@@ -1244,7 +1252,7 @@ ics2115 #(.SS_IDX(SSIDX_ICS2115)) ics2115(
     .audio_valid(ics2115_audio_valid),
 
     .ss_ready(ics2115_ss_ready),
-    .ssbus(ssb[SSIDX_ICS2115])
+    .ssbus(ss_unused_ics2115)
 );
 
 

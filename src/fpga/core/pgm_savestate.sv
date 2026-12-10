@@ -5,8 +5,8 @@
 // gathers the whole machine state into one blob and scatters it back. On
 // MiSTer the blob lives in DDR at SS_DDR_BASE; here SS_DDR_BASE points at free
 // space in CRAM0 (0x3CE0_0000), behind the same controller as the protection
-// caches. The blob is byte-for-byte a MiSTer .ss file: 64-bit little-endian
-// words, header first.
+// caches. The blob has the MiSTer .ss layout (64-bit little-endian words,
+// header first), minus the chunks of devices this port leaves out.
 //
 // APF sees the blob at bridge address BASE (0x4000_0000):
 //   Save (0x00A0 start): pause the PGM (ss_do_save), wait for the state
@@ -25,10 +25,13 @@
 module pgm_savestate #(
     parameter [31:0] BASE     = 32'h4000_0000,   // bridge window (1 MiB)
     parameter [31:0] MEM_BASE = 32'h3CE0_0000,   // = SS_DDR_BASE (system_consts)
-    // Every CAVE game has the same hardware, so the blob always has the same
-    // size (both MiSTer states checked: 658,264 bytes). A fixed size keeps
-    // this small; a save or load of any other size reports an error.
-    parameter [31:0] SIZE     = 32'd658_264
+    // APF sees a fixed size, which keeps this small: the blob is padded up to
+    // it (restore only reads the length in the header). Every CAVE game has
+    // the same hardware, so the blob is the same size each time: MiSTer's
+    // states (both checked) are 658,264 bytes; this port leaves out the
+    // ICS2115 (1,096 bytes with its chunk header), ASIC3 (24), IGS025 (32) and
+    // IGS022 (4,112 + 2 x 8,200), so 636,600. A blob over SIZE is an error.
+    parameter [31:0] SIZE     = 32'd655_360     // 640 KiB
 )(
     // APF bridge (clk_74a)
     input  wire        bridge_clk,
@@ -326,7 +329,8 @@ module pgm_savestate #(
                 if (mem.rdata_ready) begin
                     // header: [31:0] save counter, [63:32] length in 32-bit words
                     // after the header (includes the end marker)
-                    if (mem.rdata[63:32] != {14'd0, WORDS - 18'd2}) fail();
+                    if (mem.rdata[63:50] != 0 || mem.rdata[49:32] == 0 ||
+                        mem.rdata[49:32] > WORDS - 18'd2) fail();
                     else begin
                         serving <= 1;
                         mem_acquire <= 0;
