@@ -178,7 +178,7 @@ wire        savestate_start, savestate_load;
 wire        savestate_start_ack, savestate_start_busy, savestate_start_ok, savestate_start_err;
 wire        savestate_load_ack, savestate_load_busy, savestate_load_ok, savestate_load_err;
 wire        osnotify_inmenu;
-wire [31:0] ss_size;         // size of the last savestate (pgm_savestate)
+wire [31:0] ss_size;         // savestate blob size, fixed (pgm_savestate)
 wire        target_dataslot_ack, target_dataslot_done;  wire [2:0] target_dataslot_err;
 wire [31:0] target_buffer_param_struct, target_buffer_resp_struct;
 wire  [9:0] datatable_addr;  wire datatable_wren;  wire [31:0] datatable_data, datatable_q;
@@ -198,7 +198,7 @@ core_bridge_cmd icb (
     .dataslot_allcomplete ( dataslot_allcomplete ),
     .rtc_epoch_seconds ( rtc_epoch_seconds ), .rtc_date_bcd ( rtc_date_bcd ), .rtc_time_bcd ( rtc_time_bcd ), .rtc_valid ( rtc_valid ),
     .savestate_supported ( 1'b1 ), .savestate_addr ( 32'h4000_0000 ), .savestate_size ( ss_size ),
-    .savestate_maxloadsize ( 32'h0040_0000 ),
+    .savestate_maxloadsize ( ss_size ),   // fixed blob size (pgm_savestate)
     .savestate_start ( savestate_start ), .savestate_start_ack ( savestate_start_ack ), .savestate_start_busy ( savestate_start_busy ),
     .savestate_start_ok ( savestate_start_ok ), .savestate_start_err ( savestate_start_err ),
     .savestate_load ( savestate_load ), .savestate_load_ack ( savestate_load_ack ), .savestate_load_busy ( savestate_load_busy ),

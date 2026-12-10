@@ -10,7 +10,7 @@
 //
 // APF sees the blob at bridge address BASE (0x4000_0000):
 //   Save (0x00A0 start): pause the PGM (ss_do_save), wait for the state
-//     machine to finish writing CRAM1, read the header for the size, then
+//     machine to finish writing CRAM1, check the header (fixed size), then
 //     answer APF's reads from a 256-word ring that is filled ahead of APF
 //     from CRAM1 (as pgm_nvram does for the work RAM). APF reads at its own
 //     pace with no flow control; the ring holds 256 words of lead and CRAM1
@@ -23,9 +23,12 @@
 // Bridge data is big-endian: bridge word N holds blob bytes 4N..4N+3 in bits
 // 31:24..7:0, so each 32-bit half of a CRAM1 word is byte-swapped.
 module pgm_savestate #(
-    parameter [31:0] BASE     = 32'h4000_0000,   // bridge window (4 MiB)
+    parameter [31:0] BASE     = 32'h4000_0000,   // bridge window (1 MiB)
     parameter [31:0] MEM_BASE = 32'h3E00_0000,   // blob address on the ss memory
-    parameter [31:0] MAX_SIZE = 32'h0040_0000
+    // Every CAVE game has the same hardware, so the blob always has the same
+    // size (both MiSTer states checked: 658,264 bytes). A fixed size keeps
+    // this small; a save or load of any other size reports an error.
+    parameter [31:0] SIZE     = 32'd658_264
 )(
     // APF bridge (clk_74a)
     input  wire        bridge_clk,
@@ -47,7 +50,7 @@ module pgm_savestate #(
     output wire        savestate_load_busy,
     output wire        savestate_load_ok,
     output wire        savestate_load_err,
-    output reg  [31:0] savestate_size = 32'h000A_0B58,  // size of the last save
+    output wire [31:0] savestate_size,   // = SIZE
 
     // PGM side (clk_sys)
     input  wire        sys_clk,
@@ -61,30 +64,32 @@ module pgm_savestate #(
     function automatic [31:0] bswap(input [31:0] w);
         bswap = {w[7:0], w[15:8], w[23:16], w[31:24]};
     endfunction
-    function automatic [20:0] bin2gray(input [20:0] b);
+    function automatic [17:0] bin2gray(input [17:0] b);
         bin2gray = b ^ (b >> 1);
     endfunction
-    function automatic [20:0] gray2bin(input [20:0] g);
+    function automatic [17:0] gray2bin(input [17:0] g);
         integer i;
         begin
-            gray2bin[20] = g[20];
-            for (i = 19; i >= 0; i = i - 1) gray2bin[i] = gray2bin[i+1] ^ g[i];
+            gray2bin[17] = g[17];
+            for (i = 16; i >= 0; i = i - 1) gray2bin[i] = gray2bin[i+1] ^ g[i];
         end
     endfunction
+    localparam [17:0] WORDS = SIZE[19:2];   // blob size in 32-bit words
+    assign savestate_size = SIZE;
 
     // ------------------------------------------------------------------
     // Bridge clock domain
     // ------------------------------------------------------------------
-    assign bridge_hit = bridge_addr[31:22] == BASE[31:22];
-    wire [19:0] word_index = bridge_addr[21:2];
+    assign bridge_hit = bridge_addr[31:20] == BASE[31:20];
+    wire [17:0] word_index = bridge_addr[19:2];
 
     reg [31:0] ld_buf [0:255];     // load: bridge writes -> sys copies to CRAM1
     reg [31:0] sv_ring [0:255];    // save: sys fills from CRAM1 -> bridge reads
     reg [31:0] ring_q = 0;
 
-    reg [20:0] wr_count_gray = 0;  // Gray code of (last written word + 1)
+    reg [17:0] wr_count_gray = 0;  // Gray code of (last written word + 1)
     reg        ld_start_toggle = 0;
-    reg [20:0] read_gray = 0;      // Gray code of the last word APF read
+    reg [17:0] read_gray = 0;      // Gray code of the last word APF read
     reg        cmd_toggle = 0;     // flips for each start/load command
     reg        cmd_is_load = 0;
     reg        start_prev = 0, load_prev = 0;
@@ -94,15 +99,13 @@ module pgm_savestate #(
     (* async_reg = "true" *) reg [2:0] epoch_sync = 0;
     reg        epoch_seen = 0;
     reg        st_ack = 0, st_busy = 0, st_ok = 0, st_err = 0, st_is_load = 0;
-    reg [31:0] st_size = 32'h000A_0B58;
     (* async_reg = "true" *) reg [4:0] st_meta = 0, st_sync = 0;
-    (* async_reg = "true" *) reg [31:0] size_meta = 32'h000A_0B58;
 
     always @(posedge bridge_clk) begin
         ring_q <= sv_ring[word_index[7:0]];
         if (bridge_wr && bridge_hit) begin
             ld_buf[word_index[7:0]] <= bridge_wr_data;
-            wr_count_gray <= bin2gray({1'b0, word_index} + 21'd1);
+            wr_count_gray <= bin2gray(word_index + 18'd1);
             if (word_index == 0) ld_start_toggle <= ~ld_start_toggle;
         end
 
@@ -111,7 +114,7 @@ module pgm_savestate #(
             epoch_seen <= epoch_sync[2];
             read_gray <= 0;
         end else if (bridge_rd && bridge_hit) begin
-            read_gray <= bin2gray({1'b0, word_index});
+            read_gray <= bin2gray(word_index);
         end
         // bridge_rd pulses once the address is stable: latch its data, which
         // APF takes at its next read.
@@ -133,8 +136,6 @@ module pgm_savestate #(
 
         st_meta <= {st_ack, st_busy, st_ok, st_err, st_is_load};
         st_sync <= st_meta;
-        size_meta <= st_size;
-        savestate_size <= size_meta;
     end
 
     // Until the sys side has taken the newest command, report it as busy.
@@ -151,8 +152,8 @@ module pgm_savestate #(
     // System clock domain
     // ------------------------------------------------------------------
     (* async_reg = "true" *) reg [2:0] cmd_sync = 0, ld_start_sync = 0;
-    (* async_reg = "true" *) reg [20:0] wr_gray_meta = 0, wr_gray_sync = 0;
-    (* async_reg = "true" *) reg [20:0] rd_gray_meta = 0, rd_gray_sync = 0;
+    (* async_reg = "true" *) reg [17:0] wr_gray_meta = 0, wr_gray_sync = 0;
+    (* async_reg = "true" *) reg [17:0] rd_gray_meta = 0, rd_gray_sync = 0;
     (* async_reg = "true" *) reg cmd_load_meta = 0, cmd_load_sync = 0;
     always @(posedge sys_clk) begin
         cmd_sync <= {cmd_sync[1:0], cmd_toggle};
@@ -164,8 +165,8 @@ module pgm_savestate #(
         cmd_load_meta <= cmd_is_load;
         cmd_load_sync <= cmd_load_meta;
     end
-    wire [20:0] wr_count = gray2bin(wr_gray_sync);
-    wire [20:0] last_read = gray2bin(rd_gray_sync);
+    wire [17:0] wr_count = gray2bin(wr_gray_sync);
+    wire [17:0] last_read = gray2bin(rd_gray_sync);
 
     // Save ring and load buffer ports
     reg        ring_we = 0;
@@ -210,22 +211,19 @@ module pgm_savestate #(
 
     reg        cmd_seen = 0, ld_start_seen = 0;
     reg        serving = 0;          // a save is in CRAM1 and being read out
-    reg [20:0] fill_index = 0;       // next blob word (32-bit) to put in the ring
-    reg [20:0] total_words = 0;      // blob size in 32-bit words
+    reg [17:0] fill_index = 0;       // next blob word (32-bit) to put in the ring
     reg        loading = 0;          // a blob is being written by APF
-    reg        overrun = 0;          // APF got more than the buffer ahead of the copy
-    reg [20:0] drain_index = 0;      // next blob word to copy to CRAM1
+    reg [17:0] drain_index = 0;      // next blob word to copy to CRAM1
     reg [3:0]  settle = 0;
-    reg [21:0] quiet = 0;            // ~84 ms without bridge writes
-    reg [20:0] quiet_count = 0;
+    reg [20:0] quiet = 0;            // ~42 ms without bridge writes
+    reg [17:0] quiet_count = 0;
     reg [26:0] timeout = 0;          // ~2.7 s at 50 MHz
     reg [31:0] drain_lo = 0;
     reg [63:0] fill_data = 0;
 
-    wire fill_room = fill_index + 21'd1 < last_read + 21'd256;
-    wire fill_wanted = serving && fill_index < total_words && fill_room;
-    wire [20:0] wr_ahead = wr_count - drain_index;
-    wire drain_wanted = loading && settle == 0 && wr_count >= drain_index + 21'd2;
+    wire fill_room = {1'b0, fill_index} + 19'd1 < {1'b0, last_read} + 19'd256;
+    wire fill_wanted = serving && fill_index < WORDS && fill_room;
+    wire drain_wanted = loading && settle == 0 && wr_count >= drain_index + 18'd2;
 
     task automatic fail;
         begin
@@ -244,13 +242,11 @@ module pgm_savestate #(
     always @(posedge sys_clk) begin
         ring_we <= 0;
         if (settle != 0) settle <= settle - 1'b1;
-        if (loading && settle == 0 && wr_ahead > 21'd256) overrun <= 1;
 
         // A write to word 0: a new blob is arriving.
         if (ld_start_sync[2] != ld_start_seen) begin
             ld_start_seen <= ld_start_sync[2];
             loading <= 1;
-            overrun <= 0;
             serving <= 0;
             drain_index <= 0;
             settle <= 4'd15;
@@ -326,9 +322,7 @@ module pgm_savestate #(
                 if (mem.rdata_ready) begin
                     // header: [31:0] save counter, [63:32] length in 32-bit words
                     // after the header (includes the end marker)
-                    total_words <= {1'b0, mem.rdata[51:32]} + 21'd2;
-                    st_size <= {mem.rdata[61:32], 2'b00} + 32'd8;
-                    if (mem.rdata[63:52] != 0 || mem.rdata[51:32] == 0) fail();
+                    if (mem.rdata[63:32] != {14'd0, WORDS - 18'd2}) fail();
                     else begin
                         fill_index <= 0;
                         serving <= 1;
@@ -338,7 +332,7 @@ module pgm_savestate #(
                 end
             end
             S_FILL_RD: if (!mem.busy) begin
-                mem_addr <= MEM_BASE + {fill_index[19:0], 2'b00};
+                mem_addr <= MEM_BASE + {fill_index, 2'b00};
                 mem_read <= 1;
                 state <= S_FILL_WAIT;
             end
@@ -356,11 +350,11 @@ module pgm_savestate #(
                 ring_we <= 1;
                 ring_waddr <= fill_index[7:0] + 8'd1;
                 ring_wdata <= bswap(fill_data[63:32]);
-                fill_index <= fill_index + 21'd2;
+                fill_index <= fill_index + 18'd2;
                 // The ring now holds the first 256 words (or the whole blob):
                 // APF may start reading.
                 if (st_busy && !st_is_load &&
-                    (fill_index + 21'd2 >= 21'd256 || fill_index + 21'd2 >= total_words)) begin
+                    fill_index[7:0] == 8'd254) begin
                     st_busy <= 0;
                     st_ok <= 1;
                 end
@@ -379,14 +373,14 @@ module pgm_savestate #(
                 state <= S_DRAIN_WR;                 // ld_q now holds word drain_index+1
             end
             S_DRAIN_WR: if (!mem.busy) begin
-                mem_addr <= MEM_BASE + {drain_index[19:0], 2'b00};
+                mem_addr <= MEM_BASE + {drain_index, 2'b00};
                 mem_wdata <= {bswap(ld_q), bswap(drain_lo)};
                 mem_write <= 1;
                 state <= S_DRAIN_WAIT;
             end
             S_DRAIN_WAIT: if (!mem.busy) begin
                 mem_write <= 0;
-                drain_index <= drain_index + 21'd2;
+                drain_index <= drain_index + 18'd2;
                 mem_acquire <= 0;
                 state <= (st_busy && st_is_load) ? S_LOAD_QUIET : S_IDLE;
             end
@@ -401,13 +395,13 @@ module pgm_savestate #(
                 end else if (!(&quiet)) quiet <= quiet + 1'b1;
                 // APF writes the blob before it sends 0x00A4; should it come
                 // first, wait for the blob (APF may pause between writes).
-                if (&timeout || overrun) fail();
+                if (&timeout) fail();
                 else if (drain_wanted) begin
                     mem_acquire <= 1;
                     ld_raddr <= drain_index[7:0];
                     state <= S_DRAIN_A;
                 end else if (loading && &quiet && settle == 0) begin
-                    if (!pgm_running || wr_count < 21'd4 || {wr_count, 2'b00} > {1'b0, MAX_SIZE}) fail();
+                    if (!pgm_running || wr_count != WORDS || drain_index != WORDS) fail();
                     else begin
                         loading <= 0;
                         ss_do_restore <= 1;
