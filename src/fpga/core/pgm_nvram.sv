@@ -47,7 +47,12 @@ module pgm_nvram #(
 
     // PGM side (clk_sys)
     input  wire        sys_clk,
-    input  wire        sys_reset,      // high until clocks and work RAM are ready
+    input  wire        sys_reset,      // high until the clocks are ready
+    input  wire        all_complete,   // APF finished loading the data slots (bridge clock)
+    output reg         clear_req = 0,  // to pgm_work_sram: clear the part no save filled
+    output reg  [15:0] clear_from = 0, // first SRAM word to clear
+    input  wire        workram_ready,  // pgm_work_sram ready (low while clearing)
+    output reg         load_done = 0,  // save loaded and the rest cleared: the PGM may run
     input  wire        pgm_in_reset,   // PGM held in reset: work RAM writes allowed
     input  wire        snoop_we,       // a 68000 work RAM write (pgm_work_sram)
     input  wire [15:0] snoop_addr,     // 68000 word address
@@ -139,6 +144,10 @@ module pgm_nvram #(
     reg [3:0] settle = 0;   // a new save just started: wait for its read position
     (* async_reg = "true" *) reg [14:0] read_gray_meta = 0, read_gray_sync = 0;
     reg wr_seen = 0, wr_pending = 0;
+    (* async_reg = "true" *) reg [2:0] complete_sync = 0;
+    reg [15:0] loaded_top = 0;   // 1 + the highest file word loaded (0: no save)
+    reg [7:0]  quiet = 0;        // idle sys clocks since loading ended
+    reg        clear_issued = 0;
     wire [14:0] last_read = gray2bin(read_gray_sync);
 
     // Ring fill: next word to fetch. It never overwrites the entry of the last
@@ -166,6 +175,7 @@ module pgm_nvram #(
     always @(posedge sys_clk) begin
         wr_sync <= {wr_sync[1:0], wr_toggle};
         reading_sync <= {reading_sync[1:0], reading};
+        complete_sync <= {complete_sync[1:0], all_complete};
         start_sync <= {start_sync[1:0], start_toggle};
         read_gray_meta <= read_gray;
         read_gray_sync <= read_gray_meta;
@@ -204,7 +214,31 @@ module pgm_nvram #(
             end
         end
 
+        // Once APF has finished loading (and the last load write is done), clear
+        // whatever the save did not fill, then let the PGM run. A full 128 KiB
+        // save needs no clear.
+        if (clear_req && !workram_ready) clear_req <= 0;
+        if (!load_done) begin
+            if (!clear_issued) begin
+                if (complete_sync[2] && state == S_IDLE && !wr_pending) begin
+                    if (&quiet) begin
+                        clear_issued <= 1;
+                        if (loaded_top[15]) load_done <= 1;
+                        else begin
+                            clear_from <= {loaded_top[14:0], 1'b0};
+                            clear_req <= 1;
+                        end
+                    end else quiet <= quiet + 1'b1;
+                end else quiet <= 0;
+            end else if (!clear_req && workram_ready) load_done <= 1;
+        end
+
         if (sys_reset) begin
+            clear_req <= 0;
+            clear_issued <= 0;
+            load_done <= 0;
+            loaded_top <= 0;
+            quiet <= 0;
             state <= S_IDLE;
             nv_req <= 0;
             hold_pgm <= 0;
@@ -222,6 +256,7 @@ module pgm_nvram #(
                     end
                     nv_we <= 1;
                     nv_addr <= wr_index;       // stable: the next bridge write is far away
+                    if ({1'b0, wr_index} >= loaded_top) loaded_top <= {1'b0, wr_index} + 16'd1;
                     nv_wdata <= swap_words(wr_data);
                     nv_req <= 1;
                     state <= S_WRITE;

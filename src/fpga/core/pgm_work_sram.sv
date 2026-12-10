@@ -17,6 +17,10 @@ module pgm_work_sram(
     input wire [15:0] address, cpu_wdata,
     input wire [1:0] write_lanes,
     output wire [15:0] q, output wire wait_cpu, output logic ready = 0,
+    // Clear request (pgm_nvram): zero work RAM from SRAM word clear_from to the
+    // end, once the Pocket has finished loading. Held until ready drops.
+    input wire clear_req,
+    input wire [15:0] clear_from,
     input wire ext_req, ext_we,
     input wire [14:0] ext_addr,
     input wire [31:0] ext_wdata,
@@ -61,10 +65,16 @@ module pgm_work_sram(
         ext_ack <= 0;
         snoop_we <= 0;
         if (power_reset) begin
+            // No clear at power-on: "boot done" must not wait for it (APF gives
+            // up with "Host commands ignored"). pgm_nvram asks for the clear
+            // after APF has loaded the save, for the part the save didn't fill.
             state <= IDLE;
             clear_addr <= 0;
-            ready <= 0;
+            ready <= 1;
             cpu_served <= 0;
+        end else if (clear_req && ready && state == IDLE) begin
+            clear_addr <= clear_from;
+            ready <= 0;
         end else if (reset && ready && !ext_state && state != IDLE) begin
             state <= IDLE;
             cpu_served <= 0;

@@ -151,10 +151,12 @@ wire clk_sys, clk_arm25, clk_sdr, clk_sdr_capture, clk_vid, clk_vid_90, pll_lock
 mf_pllbase pll(.refclk(clk_74a),.rst(1'b0),.outclk_0(clk_sys),.outclk_1(clk_sdr),
     .outclk_2(clk_vid),.outclk_3(clk_vid_90),.outclk_4(clk_sdr_capture),.outclk_5(clk_arm25),.locked(pll_locked));
 reg [1:0] mem_ready = 0;
-wire workram_ready;   // work RAM cleared after power-on (clk_sys)
-// Report boot done only after the work RAM clear, so APF cannot load the
-// NVRAM slot into work RAM before the clear would wipe it.
-always @(posedge clk_74a) mem_ready <= {mem_ready[0], init_done & pll_locked & workram_ready};
+wire workram_ready;   // pgm_work_sram ready: low only while clearing work RAM (clk_sys)
+// Boot done as soon as clocks and SDRAM are up, as in EmDav's release. The work
+// RAM is cleared later, after the save has loaded (pgm_nvram), so boot done
+// never waits for it: a late boot done makes APF fail with "Host commands
+// ignored".
+always @(posedge clk_74a) mem_ready <= {mem_ready[0], init_done & pll_locked};
 wire target_read, stream_loaded, read_error;
 wire [31:0] file_offset, target_length;
 wire [7:0] core_r, core_g, core_b;
@@ -298,7 +300,9 @@ end
 wire soft_reset = soft_reset_count != 0;
 wire supported_type1 = board_cfg.flags == 0 && board_cfg.game == type1_game(board_cfg.game);
 wire nv_hold;   // pgm_nvram: PGM held in reset while APF reads the save
-wire reset = !workram_ready || !apf_run[1] || rom_load_busy || !supported_type1 || soft_reset || nv_hold || !rtc_ready;
+wire nv_load_done, nv_clear_req;   // pgm_nvram: save loaded, rest of work RAM cleared
+wire [15:0] nv_clear_from;
+wire reset = !workram_ready || !apf_run[1] || rom_load_busy || !supported_type1 || soft_reset || nv_hold || !rtc_ready || !nv_load_done;
 // The game instance supplies the byte length before the deferred read.
 reg [7:0] slot_region = 8'hff;
 always @(posedge clk_74a)
@@ -534,7 +538,9 @@ wire [1:0]  nv_snoop_lanes;
 pgm_nvram nvram(
     .bridge_clk(clk_74a), .bridge_wr, .bridge_rd, .bridge_addr, .bridge_wr_data,
     .bridge_hit(nv_bridge_hit), .bridge_rd_data(nv_bridge_rd_data),
-    .sys_clk(clk_sys), .sys_reset(!pll_locked || !workram_ready), .pgm_in_reset(reset),
+    .sys_clk(clk_sys), .sys_reset(!pll_locked), .pgm_in_reset(reset),
+    .all_complete(dataslot_allcomplete), .clear_req(nv_clear_req), .clear_from(nv_clear_from),
+    .workram_ready, .load_done(nv_load_done),
     .snoop_we(nv_snoop_we), .snoop_addr(nv_snoop_addr), .snoop_data(nv_snoop_data), .snoop_lanes(nv_snoop_lanes),
     .hold_pgm(nv_hold), .nv_req, .nv_we, .nv_addr, .nv_wdata, .nv_ack, .nv_rdata
 );
@@ -547,6 +553,7 @@ wire menu_pause = inmenu_sync[1] && settings[5];
 
 PGM #(.ENABLE_SAVESTATES(1'b0)) pgm_inst(
     .sram_power_reset(!pll_locked), .workram_ready,
+    .workram_clear_req(nv_clear_req), .workram_clear_from(nv_clear_from),
     .nv_req, .nv_we, .nv_addr, .nv_wdata, .nv_ack, .nv_rdata,
     .nv_snoop_we, .nv_snoop_addr, .nv_snoop_data, .nv_snoop_lanes,
     .sram_a, .sram_dq, .sram_oe_n, .sram_we_n, .sram_ub_n, .sram_lb_n,

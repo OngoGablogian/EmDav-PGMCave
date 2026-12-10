@@ -23,6 +23,9 @@ module PGM #(
 )(
     input wire sram_power_reset,
     output wire workram_ready,
+    // Work RAM clear after the save has loaded (see pgm_nvram)
+    input wire workram_clear_req,
+    input wire [15:0] workram_clear_from,
     // NVRAM transfers between work RAM and the APF bridge (see pgm_work_sram)
     input wire nv_req, nv_we,
     input wire [14:0] nv_addr,
@@ -633,6 +636,7 @@ assign nvram_q = ~nvram_addr[0] ? nvram_q_word[7:0] : nvram_q_word[15:8];
 assign nvram_q_word = 16'd0;
 pgm_work_sram work_ram (
     .clk(clk), .reset(reset), .power_reset(sram_power_reset), .ready(workram_ready), .dma(workram_dma),
+    .clear_req(workram_clear_req), .clear_from(workram_clear_from),
     .cpu_selected(!cpu_as_n && !WORKRAMn), .address(workram_addr),
     .cpu_wdata(workram_data), .write_lanes({!workram_uds_n,!workram_lds_n}),
     .q(workram_q), .wait_cpu(workram_wait),
