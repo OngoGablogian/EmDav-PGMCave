@@ -178,6 +178,7 @@ localparam  [3:0]   TARG_ST_DATASLOTOP  = 'd2;
 localparam  [3:0]   TARG_ST_WAITRESULT_RTR  = 'd14;
 localparam  [3:0]   TARG_ST_WAITRESULT_DSO  = 'd15;
     reg     [3:0]   tstate;
+    reg     [22:0]  rtr_wait;   // time running with Ready to Run unanswered
     
     reg             status_setup_done_1, status_setup_done_queue;
     reg             target_dataslot_read_1, target_dataslot_read_queue;
@@ -524,6 +525,7 @@ always @(posedge clk) begin
     end
     TARG_ST_READYTORUN: begin
         target_0 <= 32'h636D_0140;
+        rtr_wait <= 0;
         tstate <= TARG_ST_WAITRESULT_RTR;
     end
     TARG_ST_DATASLOTOP: begin
@@ -547,7 +549,15 @@ always @(posedge clk) begin
         end
     end
     TARG_ST_WAITRESULT_RTR: begin
-        if(target_0[31:16] == 16'h6F6B) begin
+        // When a game is picked from the core's own menu, APF starts the core
+        // running (Reset Exit) without ever answering Ready to Run, and the
+        // commands queued behind it (the deferred data slot reads) never go
+        // out. On a normal launch APF answers it only after loading the slots,
+        // before Reset Exit, so only give up once the core is running: ~0.11 s
+        // after Reset Exit with no answer. APF answers the reads while running.
+        if(reset_n) rtr_wait <= rtr_wait + 1'b1;
+        else rtr_wait <= 0;
+        if(target_0[31:16] == 16'h6F6B || (reset_n && &rtr_wait)) begin
             // done
             tstate <= TARG_ST_IDLE;
         end

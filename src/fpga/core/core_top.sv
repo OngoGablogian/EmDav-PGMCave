@@ -167,6 +167,8 @@ wire [31:0] cmd_bridge_rd_data;
 wire        ld_boot_done = mem_ready[1];
 wire        status_boot_done  = ld_boot_done;
 // APF can enter run mode while the PGM CPUs remain in reset for loading.
+// (For a game picked from the core's own menu APF never answers Ready to Run;
+// core_bridge_cmd stops waiting for it once APF has started the core.)
 wire        status_setup_done = ld_boot_done;
 wire        status_running    = reset_n;
 

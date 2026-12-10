@@ -14,6 +14,7 @@ Changes from EmDav's release:
 - **NVRAM saving**, so test-menu settings and high scores survive power-off. This also lets the newer DOJ Black Label and the Blue Label Arrange boot, and keep booting after their settings are changed.
 - **Pause in Menu**: gameplay pauses while the Pocket menu is open (can be turned off).
 - **A running clock**: the PGM's clock chip starts from the Pocket's time and keeps running.
+- **Loading another game from the core menu** works (it used to hang on the loading screen).
 - **Menu entries for every version**, named after their MRA files, with default NVRAM saves.
 - **A GitHub Actions build.**
 
@@ -61,6 +62,10 @@ The PGM's 128 KiB work RAM is battery-backed on the real board, and the CAVE gam
 
 - **Clock:** the PGM's V3021 clock starts from the Pocket's time, which the Pocket sends once at boot, and then runs on its own. The game waits for that time (up to ~3 s).
 - **Pause:** with **Pause in Menu** on, opening the Pocket menu stops the 68000, protection ARM, Z80, sound and clock chip at the next frame boundary (the pause MiSTer uses for its OSD), and the game carries on from the same frame when the menu closes.
+
+## Loading games
+
+The core asks the Pocket for the game's `.rom` itself (a deferred data slot), streaming it in 16 KiB blocks while the loading screen shows its progress. Before it can, it tells the Pocket "Ready to Run". On a normal launch the Pocket answers that once it has loaded the game's other files. When a game is picked from the core's own menu, the Pocket starts the core running without ever answering it, and the core used to wait for that answer forever, so the ROM was never requested. The core now stops waiting once the Pocket has started it running (after about 0.1 s), and the ROM loads as usual.
 
 ## Credits
 
