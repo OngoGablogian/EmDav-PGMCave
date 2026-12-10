@@ -15,6 +15,7 @@ Changes from EmDav's release:
 - **Pause in Menu**: gameplay pauses while the Pocket menu is open (can be turned off).
 - **A running clock**: the PGM's clock chip starts from the Pocket's time and keeps running.
 - **Loading another game from the core menu** works (it used to hang on the loading screen).
+- **Memories (save states)**, from the MiSTer core's save states (experimental).
 - **Menu entries for every version**, named after their MRA files, with default NVRAM saves.
 - **A GitHub Actions build.**
 
@@ -62,6 +63,17 @@ The PGM's 128 KiB work RAM is battery-backed on the real board, and the CAVE gam
 
 - **Clock:** the PGM's V3021 clock starts from the Pocket's time, which the Pocket sends once at boot, and then runs on its own. The game waits for that time (up to ~3 s).
 - **Pause:** with **Pause in Menu** on, opening the Pocket menu stops the 68000, protection ARM, Z80, sound and clock chip at the next frame boundary (the pause MiSTer uses for its OSD), and the game carries on from the same frame when the menu closes.
+
+## Memories (save states)
+
+Experimental. The Pocket's **Memories** save and load the whole machine with the MiSTer core's save-state logic, which this core now builds in.
+
+- **What's saved:** everything the MiSTer save state holds: 68000 work RAM, video, palette and sound RAM, the Z80, ICS2115, IGS023/026/025/022 and the protection ARM. A state is about 643 KiB, laid out exactly like a MiSTer `.ss` file.
+- **Where it lives:** the state is built in CRAM1 (the Pocket's second PSRAM, unused until now). On MiSTer it goes to DDR; the address the save logic uses there (`0x3E000000`) is CRAM1's first word here.
+- **Saving:** the core pauses the game (as the MiSTer OSD does), writes the state to CRAM1 and reads its header for the size. The Pocket then reads it from bridge address `0x40000000`, served from a 256-word ring that is refilled from CRAM1 ahead of the Pocket, as for NVRAM.
+- **Loading:** the Pocket writes the state to `0x40000000`. It is copied to CRAM1 as it arrives, then the core restores it and the game carries on from the saved frame.
+- **Work RAM:** it lives in the Pocket's SRAM rather than block RAM, so save-state accesses go through the SRAM controller's own port instead of MiSTer's block-RAM adaptor. Loading a state also loads its high scores and settings, which then reach the `.sav` file.
+- **Files:** `pgm_savestate.sv` (bridge side, CRAM1 copy, Pocket commands), `pgm_work_sram.sv` (work RAM port), `vendor/pgm/rtl/PGM.sv` (save logic on its own CRAM1 port).
 
 ## Loading games
 

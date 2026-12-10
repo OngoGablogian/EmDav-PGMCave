@@ -139,10 +139,7 @@ assign port_tran_sck = 1'bz;     assign port_tran_sck_dir = 1'b0;
 assign port_tran_sd = 1'bz;      assign port_tran_sd_dir = 1'b0;
 
 
-assign cram1_a = 6'h0;     assign cram1_dq = 16'hZZZZ;
-assign cram1_clk = 1'b0;   assign cram1_adv_n = 1'b1;  assign cram1_cre = 1'b0;
-assign cram1_ce0_n = 1'b1; assign cram1_ce1_n = 1'b1;  assign cram1_oe_n = 1'b1;
-assign cram1_we_n = 1'b1;  assign cram1_ub_n = 1'b1;   assign cram1_lb_n = 1'b1;
+// CRAM1 holds the savestate blob (ss_memory, below).
 
 
 assign dbg_tx = 1'bZ; assign user1 = 1'bZ; assign aux_scl = 1'bZ; assign vpll_feed = 1'bZ;
@@ -181,6 +178,7 @@ wire        savestate_start, savestate_load;
 wire        savestate_start_ack, savestate_start_busy, savestate_start_ok, savestate_start_err;
 wire        savestate_load_ack, savestate_load_busy, savestate_load_ok, savestate_load_err;
 wire        osnotify_inmenu;
+wire [31:0] ss_size;         // size of the last savestate (pgm_savestate)
 wire        target_dataslot_ack, target_dataslot_done;  wire [2:0] target_dataslot_err;
 wire [31:0] target_buffer_param_struct, target_buffer_resp_struct;
 wire  [9:0] datatable_addr;  wire datatable_wren;  wire [31:0] datatable_data, datatable_q;
@@ -199,7 +197,8 @@ core_bridge_cmd icb (
     .dataslot_update ( dataslot_update ), .dataslot_update_id ( dataslot_update_id ), .dataslot_update_size ( dataslot_update_size ),
     .dataslot_allcomplete ( dataslot_allcomplete ),
     .rtc_epoch_seconds ( rtc_epoch_seconds ), .rtc_date_bcd ( rtc_date_bcd ), .rtc_time_bcd ( rtc_time_bcd ), .rtc_valid ( rtc_valid ),
-    .savestate_supported ( 1'b0 ), .savestate_addr ( 32'd0 ), .savestate_size ( 32'd0 ), .savestate_maxloadsize ( 32'd0 ),
+    .savestate_supported ( 1'b1 ), .savestate_addr ( 32'h4000_0000 ), .savestate_size ( ss_size ),
+    .savestate_maxloadsize ( 32'h0040_0000 ),
     .savestate_start ( savestate_start ), .savestate_start_ack ( savestate_start_ack ), .savestate_start_busy ( savestate_start_busy ),
     .savestate_start_ok ( savestate_start_ok ), .savestate_start_err ( savestate_start_err ),
     .savestate_load ( savestate_load ), .savestate_load_ack ( savestate_load_ack ), .savestate_load_busy ( savestate_load_busy ),
@@ -215,12 +214,13 @@ core_bridge_cmd icb (
     .datatable_data ( 32'd0 ), .datatable_q ( datatable_q )
 );
 
-wire        nv_bridge_hit;
-wire [31:0] nv_bridge_rd_data;
+wire        nv_bridge_hit, ss_bridge_hit;
+wire [31:0] nv_bridge_rd_data, ss_bridge_rd_data;
 // APF takes a read's data at its next read: remember which source answered.
-reg nv_bridge_sel = 0;
-always @(posedge clk_74a) if (bridge_rd) nv_bridge_sel <= nv_bridge_hit;
-always @* bridge_rd_data = nv_bridge_sel ? nv_bridge_rd_data : cmd_bridge_rd_data;
+reg [1:0] bridge_sel = 0;   // 0 command bridge, 1 NVRAM, 2 savestate
+always @(posedge clk_74a) if (bridge_rd) bridge_sel <= nv_bridge_hit ? 2'd1 : ss_bridge_hit ? 2'd2 : 2'd0;
+always @* bridge_rd_data = bridge_sel == 2'd1 ? nv_bridge_rd_data :
+                           bridge_sel == 2'd2 ? ss_bridge_rd_data : cmd_bridge_rd_data;
 wire rom_load_busy = !stream_loaded;
 wire rom_data_wait;
 wire rom_data_strobe;
@@ -410,6 +410,26 @@ pgm_pocket_sdram sdram
 ddr_if ddr_host(), ddr_romload_loader(), ddr_f2();
 ddr_mux protect_bus(.clk(clk_sys), .x(ddr_host), .a(ddr_f2), .b(ddr_romload_loader));
 pgm_pocket_ddr protect_memory(.clk(clk_sys), .reset(!pll_locked), .bus(ddr_host), .*);
+
+// Savestates (Pocket Memories): the blob lives in CRAM1, shared between the
+// PGM's savestate engine and the APF bridge side (pgm_savestate).
+ddr_if ss_mem_host(), ss_mem_pgm(), ss_mem_bridge();
+ddr_mux ss_bus(.clk(clk_sys), .x(ss_mem_host), .a(ss_mem_pgm), .b(ss_mem_bridge));
+pgm_pocket_ddr #(.PAGE(8'h3E)) ss_memory(.clk(clk_sys), .reset(!pll_locked), .bus(ss_mem_host),
+    .cram0_a(cram1_a), .cram0_dq(cram1_dq), .cram0_wait(cram1_wait), .cram0_clk(cram1_clk),
+    .cram0_adv_n(cram1_adv_n), .cram0_cre(cram1_cre), .cram0_ce0_n(cram1_ce0_n), .cram0_ce1_n(cram1_ce1_n),
+    .cram0_oe_n(cram1_oe_n), .cram0_we_n(cram1_we_n), .cram0_ub_n(cram1_ub_n), .cram0_lb_n(cram1_lb_n));
+wire       ss_do_save, ss_do_restore;
+wire [3:0] ss_state;
+pgm_savestate savestate(
+    .bridge_clk(clk_74a), .bridge_wr, .bridge_rd, .bridge_addr, .bridge_wr_data,
+    .bridge_hit(ss_bridge_hit), .bridge_rd_data(ss_bridge_rd_data),
+    .savestate_start, .savestate_start_ack, .savestate_start_busy, .savestate_start_ok, .savestate_start_err,
+    .savestate_load, .savestate_load_ack, .savestate_load_busy, .savestate_load_ok, .savestate_load_err,
+    .savestate_size(ss_size),
+    .sys_clk(clk_sys), .sys_reset(!pll_locked), .pgm_running(!reset),
+    .ss_do_save, .ss_do_restore, .ss_state, .mem(ss_mem_bridge)
+);
 rom_loader rom_loader(
     .sys_clk(clk_sys),
 
@@ -553,7 +573,7 @@ pgm_nvram nvram(
 always @(posedge clk_sys) inmenu_sync <= {inmenu_sync[0], osnotify_inmenu};
 wire menu_pause = inmenu_sync[1] && settings[5];
 
-PGM #(.ENABLE_SAVESTATES(1'b0)) pgm_inst(
+PGM #(.ENABLE_SAVESTATES(1'b1)) pgm_inst(
     .sram_power_reset(!pll_locked), .workram_ready,
     .workram_clear_req(nv_clear_req), .workram_clear_from(nv_clear_from),
     .nv_req, .nv_we, .nv_addr, .nv_wdata, .nv_ack, .nv_rdata,
@@ -627,11 +647,12 @@ PGM #(.ENABLE_SAVESTATES(1'b0)) pgm_inst(
     .sdr_arom_ack(sdr_ch5_ack),
 
     .ddr(ddr_f2),
+    .ss_ddr(ss_mem_pgm),
 
     .ss_index(2'b0),
-    .ss_do_save(1'b0),
-    .ss_do_restore(1'b0),
-    .ss_state_out(),
+    .ss_do_save(ss_do_save),
+    .ss_do_restore(ss_do_restore),
+    .ss_state_out(ss_state),
 
     .mister_rtc(game_rtc),
 

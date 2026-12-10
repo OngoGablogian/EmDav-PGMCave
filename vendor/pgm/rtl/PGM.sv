@@ -93,6 +93,8 @@ module PGM #(
     input             sdr_audio_ack,
 
     ddr_if.to_host    ddr,
+    // Pocket: savestate blobs live in their own memory (CRAM1), not on ddr
+    ddr_if.to_host    ss_ddr,
 
     output logic [15:0] audio_out,
     input       [1:0] audio_filter_en,
@@ -634,6 +636,8 @@ wire [15:0] nvram_q_word;
 assign nvram_q = ~nvram_addr[0] ? nvram_q_word[7:0] : nvram_q_word[15:8];
 
 assign nvram_q_word = 16'd0;
+wire        ws_req, ws_we, ws_ack;
+wire [15:0] ws_addr, ws_wdata, ws_rdata;
 pgm_work_sram work_ram (
     .clk(clk), .reset(reset), .power_reset(sram_power_reset), .ready(workram_ready), .dma(workram_dma),
     .clear_req(workram_clear_req), .clear_from(workram_clear_from),
@@ -644,24 +648,21 @@ pgm_work_sram work_ram (
     .ext_ack(nv_ack), .ext_rdata(nv_rdata),
     .snoop_we(nv_snoop_we), .snoop_addr(nv_snoop_addr), .snoop_data(nv_snoop_data),
     .snoop_lanes(nv_snoop_lanes),
+    .ss_req(ws_req), .ss_we(ws_we), .ss_addr(ws_addr), .ss_wdata(ws_wdata),
+    .ss_ack(ws_ack), .ss_rdata(ws_rdata),
     .sram_a, .sram_dq, .sram_oe_n, .sram_we_n, .sram_ub_n, .sram_lb_n
 );
 
-m68k_ram_ss_adaptor #(.WIDTHAD(16), .SS_IDX(SSIDX_WORK_RAM)) workram_ss(
+// Pocket: work RAM is the external SRAM. m68k_ram_ss_adaptor expects a
+// one-cycle block RAM, so savestate accesses use pgm_work_sram's own ss port
+// (pgm_workram_ss) and the 68000/DMA side is wired directly.
+// (68000/DMA wiring: after igs023_dma_addr is declared, below)
+
+pgm_workram_ss #(.SS_IDX(SSIDX_WORK_RAM)) workram_ss(
     .clk,
-    .addr_in(workram_dma ? igs023_dma_addr : cpu_addr[15:0]),
-    .lds_n_in(workram_dma ? 1 : WORKRAMn | cpu_ds_n[0] | cpu_rw),
-    .uds_n_in(workram_dma ? 1 : WORKRAMn | cpu_ds_n[1] | cpu_rw),
-    .data_in(cpu_data_out),
-
-    .q(workram_q),
-
-    .addr_out(workram_addr),
-    .lds_n_out(workram_lds_n),
-    .uds_n_out(workram_uds_n),
-    .data_out(workram_data),
-
-    .ssbus(ssb[SSIDX_WORK_RAM])
+    .ssbus(ssb[SSIDX_WORK_RAM]),
+    .req(ws_req), .we(ws_we), .addr(ws_addr), .wdata(ws_wdata),
+    .ack(ws_ack), .rdata(ws_rdata)
 );
 
 wire [14:0] aram_addr;
@@ -769,6 +770,11 @@ wire [23:0] igs023_sdr_tile_addr;
 wire [23:0] igs023_sdr_sprite_addr;
 wire [25:0] igs023_sdr_arom_addr;
 wire [15:0] igs023_dma_addr;
+// Work RAM 68000/DMA wiring (see pgm_workram_ss above)
+assign workram_addr  = workram_dma ? igs023_dma_addr : cpu_addr[15:0];
+assign workram_lds_n = workram_dma ? 1'b1 : WORKRAMn | cpu_ds_n[0] | cpu_rw;
+assign workram_uds_n = workram_dma ? 1'b1 : WORKRAMn | cpu_ds_n[1] | cpu_rw;
+assign workram_data  = cpu_data_out;
 assign sdr_tile_addr = (cart_present && (igs023_sdr_tile_addr >= cart_tile_base))
                         ? CART_TILE_ROM_SDR_BASE[26:0] + { 3'd0, igs023_sdr_tile_addr - cart_tile_base }
                         : BIOS_TILE_ROM_SDR_BASE[26:0] + { 3'd0, igs023_sdr_tile_addr };
@@ -1330,7 +1336,7 @@ save_state_data save_state_data(
     .clk,
     .reset(0),
 
-    .ddr(ddr_ss),
+    .ddr(ss_ddr),
 
     .index(ss_index),
     .read_start(ss_read),
@@ -1343,7 +1349,10 @@ end else begin : no_savestates
     assign ss_busy = 0;
     assign {ssbus.data, ssbus.addr, ssbus.select} = 0;
     assign {ssbus.write, ssbus.read, ssbus.query} = 0;
-    assign {ddr_ss.acquire, ddr_ss.read, ddr_ss.write} = 0;
-    assign {ddr_ss.addr, ddr_ss.wdata, ddr_ss.byteenable, ddr_ss.burstcnt} = 0;
+    assign {ss_ddr.acquire, ss_ddr.read, ss_ddr.write} = 0;
+    assign {ss_ddr.addr, ss_ddr.wdata, ss_ddr.byteenable, ss_ddr.burstcnt} = 0;
 end endgenerate
+// ddr_ss (the top-priority client of ddr_mux_hi) is unused on Pocket.
+assign {ddr_ss.acquire, ddr_ss.read, ddr_ss.write} = 0;
+assign {ddr_ss.addr, ddr_ss.wdata, ddr_ss.byteenable, ddr_ss.burstcnt} = 0;
 endmodule
