@@ -45,8 +45,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "../../../vendor/pgm/rtl/ics2115/ics2115_osc.sv"]
 set_global_assignment -name SEARCH_PATH [file join $::quartus(qip_path) "../../../vendor/pgm/rtl/fx68k/hdl"]
 # Z80: the MiSTer core's tv80 with generated savestate access (tv80_auto_ss.sv
-# replaces vendor/pgm/rtl/tv80/*.v); PGM.sv wires it to the savestate bus.
-set_global_assignment -name VERILOG_MACRO "USE_AUTO_SS=1"
+# replaces vendor/pgm/rtl/tv80/*.v); PGM.sv wires it to the savestate bus
+# (USE_AUTO_SS is set in ap_core.qsf: a .qip can't set VERILOG_MACRO).
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "../../../vendor/pgm/rtl/tv80_auto_ss.sv"]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "pgm_work_sram.sv"]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "pgm_nvram.sv"]
