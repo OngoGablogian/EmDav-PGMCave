@@ -74,8 +74,10 @@ module memory_stream #(parameter COUNT = 32)
     logic [2:0] word_end[4] = '{ 3'b111, 3'b011, 3'b001, 3'b000 };
 
     // Counters for reading/writing
-    reg [31:0] end_addr;
-    reg [31:0] current_addr;
+    // Pocket: offsets within the savestate window (start_addr[23:0] + up to
+    // 1 MiB never carries out of 24 bits); the top byte comes from start_addr.
+    reg [23:0] end_addr;
+    reg [23:0] current_addr;
     reg [2:0]  word_counter;  // 0-7 for tracking position in 64-bit word
     reg [63:0] buffer;        // Buffer for read/write operations
     reg [19:0] chunk_remaining;   // Pocket: chunks are at most 64Ki entries
@@ -177,9 +179,9 @@ module memory_stream #(parameter COUNT = 32)
                     if (~ddr.busy) begin
                         ddr.write <= 1;
                         ddr.addr <= start_addr;
-                        len = current_addr - (start_addr + 32'd8);
+                        len = {8'd0, current_addr - (start_addr[23:0] + 24'd8)};
                         ddr.wdata[63:32] <= { 2'b00, len[31:2] };
-                        ddr.wdata[31:0] <= header_data[31:0] + 32'd1;
+                        ddr.wdata[31:0] <= 32'd0;   // Pocket: no save counter
                         state <= WRITE_HEADER_WAIT;
                     end
                 end
@@ -195,7 +197,7 @@ module memory_stream #(parameter COUNT = 32)
                     if (current_addr >= end_addr) begin
                         state <= IDLE;
                     end else if (!ddr.busy) begin
-                        ddr.addr <= current_addr & 32'hFFFFFFF8; // Align to 8-byte boundary
+                        ddr.addr <= {start_addr[31:24], current_addr[23:3], 3'b000}; // Align to 8-byte boundary
                         current_addr <= current_addr + 8;
                         ddr.read <= 1;
                         state <= READ_MEM_WAIT;
@@ -402,7 +404,7 @@ module memory_stream #(parameter COUNT = 32)
                     if (current_addr >= end_addr) begin
                         state <= IDLE;
                     end else if (!ddr.busy) begin
-                        ddr.addr <= current_addr & 32'hFFFFFFF8; // Align to 8-byte boundary
+                        ddr.addr <= {start_addr[31:24], current_addr[23:3], 3'b000}; // Align to 8-byte boundary
                         current_addr <= current_addr + 8;
                         ddr.wdata <= buffer;
                         ddr.write <= 1;
@@ -414,7 +416,7 @@ module memory_stream #(parameter COUNT = 32)
                     if (current_addr >= end_addr) begin
                         state <= IDLE;
                     end else if (!ddr.busy) begin
-                        ddr.addr <= current_addr & 32'hFFFFFFF8; // Align to 8-byte boundary
+                        ddr.addr <= {start_addr[31:24], current_addr[23:3], 3'b000}; // Align to 8-byte boundary
                         ddr.wdata <= ~64'd0;
                         ddr.write <= 1;
                         current_addr <= current_addr + 32'd8;
