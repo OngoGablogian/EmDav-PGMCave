@@ -44,7 +44,11 @@ module prot_cache (
     localparam int IDXB       = 9;                    // log2(LINES)
     localparam int TAGB       = 32 - OFFB - IDXB;     // 18
 
-    logic            cache_valid[0:LINES-1];
+    // Pocket: the valid bit lives in the tag RAM (see ctag_ram), not in a
+    // 512-entry flip-flop array, whose 512:1 read mux sat on the ARM's
+    // half-clock mem_ready path. Block RAM powers up as zero (all invalid),
+    // and the cached ROMs are loaded once per bitstream before the ARM runs
+    // and never change, so lines never need invalidating after that.
 
     wire [IDXB-1:0] idx      = addr[OFFB+IDXB-1 : OFFB];
     wire [TAGB-1:0] tag      = addr[31 : OFFB+IDXB];
@@ -80,15 +84,15 @@ module prot_cache (
     assign rdata = data_q;
 
     wire tag_we = (state == FILL) & ddr.rdata_ready & (fill_beat == BEATS[1:0] - 2'd1);
-    wire [TAGB-1:0] tag_q;
-    dualport_ram_unreg #(.WIDTH(TAGB), .WIDTHAD(IDXB)) ctag_ram(
-        .clock_a(clk), .wren_a(tag_we), .address_a(fill_idx), .data_a(fill_tag), .q_a(),
+    wire [TAGB:0] tag_q;               // {valid, tag}
+    dualport_ram_unreg #(.WIDTH(TAGB+1), .WIDTHAD(IDXB)) ctag_ram(
+        .clock_a(clk), .wren_a(tag_we), .address_a(fill_idx), .data_a({1'b1, fill_tag}), .q_a(),
         .clock_b(clk), .wren_b(1'b0),   .address_b(idx),      .data_b('0),       .q_b(tag_q)
     );
 
     logic just_filled;
 
-    wire hit = req & addr_stable & cache_valid[idx] & (tag_q == tag);
+    wire hit = req & addr_stable & tag_q[TAGB] & (tag_q[TAGB-1:0] == tag);
 
     assign ready = ~req | (hit & ~just_filled);
 
@@ -105,7 +109,6 @@ module prot_cache (
             ddr.addr <= 32'd0;
             ddr.burstcnt <= 8'd0;
             just_filled <= 1'b0;
-            for (i = 0; i < LINES; i = i + 1) cache_valid[i] <= 1'b0;
         end else begin
             just_filled <= 1'b0;
             case (state)
@@ -136,7 +139,6 @@ module prot_cache (
                         fill_beat <= fill_beat + 2'd1;
                         if (fill_beat == BEATS[1:0] - 2'd1) begin
                             // tag written to the tag BRAM via tag_we (above)
-                            cache_valid[fill_idx] <= 1'b1;
                             just_filled           <= 1'b1;
                             state                 <= IDLE;
                         end
