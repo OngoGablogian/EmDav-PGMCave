@@ -180,6 +180,7 @@ always @(posedge clk) begin
     reg [ 1:0] ch3_be_1;
 
     reg        doRefresh_1;
+    reg        refresh_due;   // refresh_count > cycles_per_refresh, one clock late
 
     ch1_req_1 <= ch1_req;
     ch2_req_1 <= ch2_req;
@@ -210,6 +211,10 @@ always @(posedge clk) begin
     if (ch5_req != ch5_req_1) ch5_rq <= 1;
 
     refresh_count <= refresh_count+1'b1;
+    // Registered so the 16-bit compare isn't in front of the whole IDLE
+    // priority mux (the SDRAM address registers). A refresh starts at most
+    // one clock later; IDLE is never re-entered within a clock of one.
+    refresh_due <= refresh_count > cycles_per_refresh;
 
     data_ready_delay1 <= data_ready_delay1>>1;
     data_ready_delay2 <= data_ready_delay2>>1;
@@ -326,7 +331,7 @@ always @(posedge clk) begin
         STATE_REFRESH_WAIT: state <= STATE_IDLE_5;
 
         STATE_IDLE: begin
-            if (refresh_count > cycles_per_refresh) begin // emergency refresh, mainly for downloading rom/paused core
+            if (refresh_due) begin // emergency refresh, mainly for downloading rom/paused core
                 state         <= STATE_RFSH;
                 command       <= CMD_AUTO_REFRESH;
                 refresh_count <= refresh_count - cycles_per_refresh + 1'd1;
