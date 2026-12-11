@@ -1300,7 +1300,8 @@ wire z80_ss_wr, z80_ss_rd, z80_ss_ack;
 wire [15:0] z80_ss_state_idx;
 wire [7:0] z80_ss_device_idx;
 
-auto_save_adaptor2 #(.SS_IDX(SSIDX_Z80)) z80_ss_adaptor(
+// Pocket: the tv80 has 24 state words, so a 32-entry map is enough.
+auto_save_adaptor2 #(.SS_IDX(SSIDX_Z80), .COUNT_WIDTH(5)) z80_ss_adaptor(
     .clk,
     .ssbus(ssb[SSIDX_Z80]),
     .rd(z80_ss_rd),
