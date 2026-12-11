@@ -192,6 +192,10 @@ always @(posedge clk) begin
     ch3_din_1  <= ch3_din;
     ch3_be_1   <= ch3_be;
 
+    // ch1/ch2/ch4/ch5 (50 MHz video and sound fetches) are mapped straight
+    // into the command when they are served: a request seen at one edge is
+    // served at the next at the earliest, and its address is held until ack,
+    // so the address has two 100 MHz periods (multicycle in core_constraints).
     ch1_addr_1 <= physical_word(ch1_addr);
     ch2_addr_1 <= physical_word(ch2_addr);
     ch4_addr_1 <= physical_word(ch4_addr);
@@ -352,7 +356,7 @@ always @(posedge clk) begin
                 state      <= STATE_WAIT;
             end
             else if(ch2_rq) begin
-                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, ch2_addr_1[25:1]};
+                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, physical_word(ch2_addr)};
 
                 saved_wr   <= 0;
                 ch         <= 1;
@@ -361,7 +365,7 @@ always @(posedge clk) begin
                 state      <= STATE_WAIT;
             end
             else if(ch1_rq) begin
-                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, ch1_addr_1[25:1]};
+                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, physical_word(ch1_addr)};
 
                 saved_wr   <= 0;
                 ch         <= 0;
@@ -370,7 +374,7 @@ always @(posedge clk) begin
                 state      <= STATE_WAIT;
             end
             else if(ch4_rq) begin
-                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, ch4_addr_1[25:1]};
+                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, physical_word(ch4_addr)};
 
                 saved_wr   <= 0;
                 ch         <= 3;
@@ -379,7 +383,7 @@ always @(posedge clk) begin
                 state      <= STATE_WAIT;
             end
             else if(ch5_rq) begin
-                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, ch5_addr_1[25:1]};
+                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, physical_word(ch5_addr)};
 
                 saved_wr   <= 0;
                 ch         <= 4;

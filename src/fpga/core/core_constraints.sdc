@@ -6,6 +6,14 @@ set_clock_groups -asynchronous -group [get_clocks clk_74a] -group [get_clocks {*
 set_clock_groups -asynchronous -group [get_clocks bridge_spiclk] -group [get_clocks clk_74a]
 read_sdc "core/pgm_memory.sdc"
 
+# 50 MHz video/sound fetch addresses go straight into the SDRAM command
+# (pgm_pocket_sdram.sv): a request is served no earlier than the second
+# 100 MHz edge after it was launched, and its address is held until ack.
+set pgm_sdr_cmd [get_registers {*|pgm_pocket_sdram:sdram|cas_addr[*] *|pgm_pocket_sdram:sdram|SDRAM_A[*] *|pgm_pocket_sdram:sdram|SDRAM_BA[*]}]
+set pgm_board [get_clocks -nowarn {ic|pll|mf_pllbase_inst|altera_pll_i|general[0].gpll~PLL_OUTPUT_COUNTER|divclk}]
+set_multicycle_path -setup -end 2 -from $pgm_board -to $pgm_sdr_cmd
+set_multicycle_path -hold -end 1 -from $pgm_board -to $pgm_sdr_cmd
+
 # tv80 IR, IncDecZ and the two register banks all update on ClkEn (ce_8m
 # and !BusAck). ce_8m is the rising transition of divider bit 2, separated
 # by at least four system clocks even if the fractional divider catches up.
