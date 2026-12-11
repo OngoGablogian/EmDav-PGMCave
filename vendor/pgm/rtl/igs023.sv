@@ -15,7 +15,7 @@
 //  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //============================================================================
 
-// Pocket: the core builds in AGGRESSIVE AREA mode; keep this timing-critical
+// Pocket: the core is synthesized for area (ap_core.qsf); keep this timing-critical
 // block (and the blocks under it) synthesized for speed.
 (* altera_attribute = "-name OPTIMIZATION_TECHNIQUE SPEED" *)
 module IGS023 #(parameter SS_IDX=-1) (
