@@ -19,6 +19,12 @@
 //     256-word buffer (indexed by address; a write to word 0 starts a new
 //     blob) that is copied to CRAM0 in 64-bit words as they arrive. On 0x00A4
 //     the rest is copied and the PGM restores (ss_do_restore).
+//     On wake from sleep APF loads the blob into a freshly started core,
+//     before the game ROM has streamed in, and the ROM only streams (target
+//     command 0x0180) once APF has finished the load. So if no game is
+//     running yet, the load is reported done as soon as the blob is in CRAM0,
+//     and the restore runs once the game starts (if the blob's game ID
+//     matches the ROM that was loaded; the ID isn't known before that).
 //
 // Bridge data is big-endian: bridge word N holds blob bytes 4N..4N+3 in bits
 // 31:24..7:0, so each 32-bit half of a CRAM0 word is byte-swapped.
@@ -214,7 +220,9 @@ module pgm_savestate #(
     reg        loading = 0;          // a blob is being written by APF
     reg [17:0] drain_index = 0;      // next blob word to copy to CRAM0
     reg [3:0]  settle = 0;
-    reg        id_ok = 0;            // the blob being loaded carries this game's ID
+    reg        magic_ok = 0;         // the blob being loaded ends with ID_MAGIC
+    reg [31:0] blob_id = 0;          // ...and this game ID
+    reg        restore_pending = 0;  // loaded before the game ran: restore once it does
     reg [30:0] timeout = 0;          // low 27 bits: ~2.7 s at 50 MHz; all 31: ~43 s
     wire timed_out = &timeout[26:0];
     wire long_timed_out = &timeout;
@@ -263,8 +271,9 @@ module pgm_savestate #(
             ld_start_seen <= ld_start_sync[2];
             loading <= 1;
             serving <= 0;
+            restore_pending <= 0;
             drain_index <= 0;
-            id_ok <= 0;
+            magic_ok <= 0;
             settle <= 4'd15;
         end
 
@@ -272,6 +281,7 @@ module pgm_savestate #(
             state <= S_IDLE;
             serving <= 0;
             loading <= 0;
+            restore_pending <= 0;
             ss_do_save <= 0;
             ss_do_restore <= 0;
             mem_acquire <= 0;
@@ -297,10 +307,19 @@ module pgm_savestate #(
                     else begin
                         serving <= 0;
                         loading <= 0;
+                        restore_pending <= 0;
                         sv_epoch <= ~sv_epoch;
                         fill_index <= 0;
                         ss_do_save <= 1;
                         state <= S_SAVE_REQ;
+                    end
+                end else if (restore_pending && pgm_running) begin
+                    // Loaded before the game ran (wake from sleep): restore now.
+                    restore_pending <= 0;
+                    if (blob_id == game_id) begin
+                        ss_do_restore <= 1;
+                        timeout <= 0;
+                        state <= S_LOAD_REQ;
                     end
                 end else if (drain_wanted) begin
                     mem_acquire <= 1;
@@ -382,8 +401,10 @@ module pgm_savestate #(
             end
             S_DRAIN_WAIT: if (!mem.busy) begin
                 mem_write <= 0;
-                if (drain_index == WORDS - 18'd2)
-                    id_ok <= drain_lo == ID_MAGIC && ld_q == game_id;
+                if (drain_index == WORDS - 18'd2) begin
+                    magic_ok <= drain_lo == ID_MAGIC;
+                    blob_id <= ld_q;
+                end
                 drain_index <= drain_index + 18'd2;
                 mem_acquire <= 0;
                 state <= (st_busy && st_is_load) ? S_LOAD_QUIET : S_IDLE;
@@ -395,19 +416,23 @@ module pgm_savestate #(
                 timeout <= timeout + 1'b1;
                 // APF writes the blob before it sends 0x00A4; should it come
                 // first, wait for the blob (APF may pause between writes).
-                // On wake from sleep (or a Memory for another game) APF
-                // restarts the core first and may ask before the game is
-                // loaded and running: wait for it (ROM loading takes a while).
                 if (long_timed_out) fail();
                 else if (drain_wanted) begin
                     mem_acquire <= 1;
                     ld_raddr <= drain_index[7:0];
                     state <= S_DRAIN_A;
                 end else if (loading && settle == 0 && wr_count == WORDS &&
-                             drain_index == WORDS && pgm_running) begin
-                    if (!id_ok) fail();
+                             drain_index == WORDS) begin
+                    loading <= 0;
+                    if (!magic_ok) fail();
+                    else if (!pgm_running) begin
+                        // No game yet (wake): done for APF; restore once it runs.
+                        restore_pending <= 1;
+                        st_busy <= 0;
+                        st_ok <= 1;
+                        state <= S_IDLE;
+                    end else if (blob_id != game_id) fail();
                     else begin
-                        loading <= 0;
                         ss_do_restore <= 1;
                         timeout <= 0;
                         state <= S_LOAD_REQ;
