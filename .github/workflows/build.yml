@@ -2,7 +2,7 @@ name: Build Pocket bitstream (PGM Cave)
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
     tags: ['*']   # 1.2.3 or v1.2.3 (plus -beta/-rc pre-releases) also publish a release
     paths-ignore: ['**.md']   # applies to branch pushes only; tag pushes always build
   pull_request:
@@ -10,10 +10,6 @@ on:
 
 permissions:
   contents: write   # only used to create the release when a version tag is pushed
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   # Altera's downloads now need an account login, so the two installer files are
