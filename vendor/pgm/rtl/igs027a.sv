@@ -17,6 +17,9 @@
 
 import system_consts::*;
 
+// Pocket: the core builds in AGGRESSIVE AREA mode; keep this timing-critical
+// block (and the blocks under it) synthesized for speed.
+(* altera_attribute = "-name OPTIMIZATION_TECHNIQUE SPEED" *)
 module igs027a #(
     parameter int TYPE = 1,
     parameter int SS_IDX       = -1,

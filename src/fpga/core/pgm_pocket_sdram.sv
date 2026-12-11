@@ -18,6 +18,9 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+// Pocket: the core builds in AGGRESSIVE AREA mode; keep this timing-critical
+// block (and the blocks under it) synthesized for speed.
+(* altera_attribute = "-name OPTIMIZATION_TECHNIQUE SPEED" *)
 module pgm_pocket_sdram
 (
     input             init,        // reset to initialize RAM
