@@ -28,9 +28,10 @@ module pgm_savestate #(
     // APF sees a fixed size, which keeps this small: the blob is padded up to
     // it (restore only reads the length in the header). Every CAVE game has
     // the same hardware, so the blob is the same size each time: MiSTer's
-    // states (both checked) are 658,264 bytes; this port leaves out the
-    // ICS2115 (1,096 bytes with its chunk header), ASIC3 (24), IGS025 (32) and
-    // IGS022 (4,112 + 2 x 8,200), so 636,600. A blob over SIZE is an error.
+    // states (both checked) are 658,264 bytes; this port leaves out the ASIC3
+    // (24 bytes with its chunk header), IGS025 (32) and IGS022 (4,112 +
+    // 2 x 8,200), so 637,696. The last 8 bytes of the window hold "PGMS" and
+    // the game ID (see id_pair). A blob that would overlap them is an error.
     parameter [31:0] SIZE     = 32'd655_360     // 640 KiB
 )(
     // APF bridge (clk_74a)
@@ -59,6 +60,7 @@ module pgm_savestate #(
     input  wire        sys_clk,
     input  wire        sys_reset,
     input  wire        pgm_running,      // PGM out of reset (a game is running)
+    input  wire [31:0] game_id,          // identifies the loaded ROM set (core_top)
     output reg         ss_do_save = 0,
     output reg         ss_do_restore = 0,
     input  wire  [3:0] ss_state,         // PGM ss state machine, 0 = idle
@@ -78,6 +80,7 @@ module pgm_savestate #(
         end
     endfunction
     localparam [17:0] WORDS = SIZE[19:2];   // blob size in 32-bit words
+    localparam [31:0] ID_MAGIC = 32'h5047_4D53;  // "PGMS"
     assign savestate_size = SIZE;
 
     // ------------------------------------------------------------------
@@ -211,8 +214,7 @@ module pgm_savestate #(
     reg        loading = 0;          // a blob is being written by APF
     reg [17:0] drain_index = 0;      // next blob word to copy to CRAM0
     reg [3:0]  settle = 0;
-    reg [19:0] quiet = 0;            // ~21 ms without bridge writes
-    reg [17:0] quiet_count = 0;
+    reg        id_ok = 0;            // the blob being loaded carries this game's ID
     reg [30:0] timeout = 0;          // low 27 bits: ~2.7 s at 50 MHz; all 31: ~43 s
     wire timed_out = &timeout[26:0];
     wire long_timed_out = &timeout;
@@ -228,7 +230,11 @@ module pgm_savestate #(
     // controller's read data (it holds until the next read).
     wire       ring_we    = (state == S_FILL_WAIT && mem.rdata_ready) || state == S_FILL_HI;
     wire [7:0] ring_waddr = {fill_index[7:1], state == S_FILL_HI};
-    wire [31:0] ring_wdata = state == S_FILL_HI ? bswap(mem.rdata[63:32]) : bswap(mem.rdata[31:0]);
+    // The last two words of the window carry ID_MAGIC and game_id instead of
+    // padding, so a Memory made with another game (or ROM version) is refused.
+    wire        id_pair    = fill_index == WORDS - 18'd2;
+    wire [31:0] ring_wdata = id_pair ? (state == S_FILL_HI ? game_id : ID_MAGIC) :
+                             state == S_FILL_HI ? bswap(mem.rdata[63:32]) : bswap(mem.rdata[31:0]);
     always @(posedge sys_clk) if (ring_we) sv_ring[ring_waddr] <= ring_wdata;
 
     wire fill_room = {1'b0, fill_index} + 19'd1 < {1'b0, last_read} + 19'd256;
@@ -258,6 +264,7 @@ module pgm_savestate #(
             loading <= 1;
             serving <= 0;
             drain_index <= 0;
+            id_ok <= 0;
             settle <= 4'd15;
         end
 
@@ -285,8 +292,6 @@ module pgm_savestate #(
                     st_ok <= 0;
                     st_err <= 0;
                     timeout <= 0;
-                    quiet <= 0;
-                    quiet_count <= wr_count;
                     if (cmd_load_sync) state <= S_LOAD_QUIET;
                     else if (!pgm_running) fail();
                     else begin
@@ -332,7 +337,7 @@ module pgm_savestate #(
                     // header: [31:0] save counter, [63:32] length in 32-bit words
                     // after the header (includes the end marker)
                     if (mem.rdata[63:50] != 0 || mem.rdata[49:32] == 0 ||
-                        mem.rdata[49:32] > WORDS - 18'd2) fail();
+                        mem.rdata[49:32] > WORDS - 18'd4) fail();
                     else begin
                         serving <= 1;
                         mem_acquire <= 0;
@@ -377,19 +382,17 @@ module pgm_savestate #(
             end
             S_DRAIN_WAIT: if (!mem.busy) begin
                 mem_write <= 0;
+                if (drain_index == WORDS - 18'd2)
+                    id_ok <= drain_lo == ID_MAGIC && ld_q == game_id;
                 drain_index <= drain_index + 18'd2;
                 mem_acquire <= 0;
                 state <= (st_busy && st_is_load) ? S_LOAD_QUIET : S_IDLE;
             end
-            // Load command: wait until APF has stopped writing and every word
-            // has been copied, then restore.
+            // Load command: wait until the whole blob (a fixed size) has been
+            // written and copied and the game is running, then restore.
             S_LOAD_QUIET: begin
                 mem_acquire <= 0;
                 timeout <= timeout + 1'b1;
-                if (wr_count != quiet_count) begin
-                    quiet_count <= wr_count;
-                    quiet <= 0;
-                end else if (!(&quiet)) quiet <= quiet + 1'b1;
                 // APF writes the blob before it sends 0x00A4; should it come
                 // first, wait for the blob (APF may pause between writes).
                 // On wake from sleep (or a Memory for another game) APF
@@ -400,8 +403,9 @@ module pgm_savestate #(
                     mem_acquire <= 1;
                     ld_raddr <= drain_index[7:0];
                     state <= S_DRAIN_A;
-                end else if (loading && &quiet && settle == 0 && pgm_running) begin
-                    if (wr_count != WORDS || drain_index != WORDS) fail();
+                end else if (loading && settle == 0 && wr_count == WORDS &&
+                             drain_index == WORDS && pgm_running) begin
+                    if (!id_ok) fail();
                     else begin
                         loading <= 0;
                         ss_do_restore <= 1;

@@ -418,6 +418,12 @@ ddr_if ddr_host(), ddr_romload_loader(), ddr_f2(), ddr_load_or_ss(), ss_mem_brid
 ddr_mux load_or_ss(.clk(clk_sys), .x(ddr_load_or_ss), .a(ddr_romload_loader), .b(ss_mem_bridge));
 ddr_mux protect_bus(.clk(clk_sys), .x(ddr_host), .a(ddr_f2), .b(ddr_load_or_ss));
 pgm_pocket_ddr protect_memory(.clk(clk_sys), .reset(!pll_locked), .bus(ddr_host), .*);
+// Game ID for Memories: a rotate-and-XOR of every byte of the game's ROM
+// stream (different games and ROM versions give different IDs).
+reg [31:0] rom_id = 0;
+always @(posedge clk_sys)
+    if (!pll_locked) rom_id <= 0;
+    else if (rom_data_strobe) rom_id <= {rom_id[30:0], rom_id[31]} ^ {24'd0, rom_data};
 wire       ss_do_save, ss_do_restore;
 wire [3:0] ss_state;
 pgm_savestate savestate(
@@ -426,7 +432,7 @@ pgm_savestate savestate(
     .savestate_start, .savestate_start_ack, .savestate_start_busy, .savestate_start_ok, .savestate_start_err,
     .savestate_load, .savestate_load_ack, .savestate_load_busy, .savestate_load_ok, .savestate_load_err,
     .savestate_size(ss_size),
-    .sys_clk(clk_sys), .sys_reset(!pll_locked), .pgm_running(!reset),
+    .sys_clk(clk_sys), .sys_reset(!pll_locked), .pgm_running(!reset), .game_id(rom_id),
     .ss_do_save, .ss_do_restore, .ss_state, .mem(ss_mem_bridge)
 );
 rom_loader rom_loader(
@@ -493,62 +499,6 @@ generate for (p=0;p<4;p=p+1) begin : controls
     coin_pulse coin_stretch(.clk(clk_sys), .vblank(core_vb), .button(key[14]), .pulse(coin[p]));
 end
 endgenerate
-// The first region in the Demon Front slot file is the 68000 BIOS. Its
-// payload begins at file offset 11, after the configuration and region header.
-reg [19:0] diag_file_position = 20'b1;
-reg [63:0] diag_file_bytes = 0, diag_write_words = 0;
-reg [3:0] diag_write_seen = 0;
-reg diag_last_rom_req = 0;
-always @(posedge clk_sys) begin
-    if (!pll_locked) begin
-        diag_file_position <= 20'b1;
-        diag_write_seen <= 0;
-        diag_last_rom_req <= 0;
-    end else begin
-        if (rom_data_strobe && !diag_file_position[19]) begin
-            diag_file_position <= {diag_file_position[18:0],1'b0};
-            diag_file_bytes <= {diag_file_bytes[55:0],rom_data};
-        end
-        diag_last_rom_req <= sdr_rom_req;
-        if (rom_load_busy && sdr_rom_req != diag_last_rom_req && !sdr_rom_rw &&
-            sdr_rom_addr[26:3] == 0 && !sdr_rom_addr[0] && sdr_rom_be == 2'b11) begin
-            case (sdr_rom_addr[2:1])
-                2'd0: begin diag_write_words[63:48] <= sdr_rom_din; diag_write_seen[0] <= 1; end
-                2'd1: begin diag_write_words[47:32] <= sdr_rom_din; diag_write_seen[1] <= 1; end
-                2'd2: begin diag_write_words[31:16] <= sdr_rom_din; diag_write_seen[2] <= 1; end
-                2'd3: begin diag_write_words[15:0]  <= sdr_rom_din; diag_write_seen[3] <= 1; end
-            endcase
-        end
-    end
-end
-// BIOS slot bytes are little-endian within each 16-bit SDRAM word.
-wire [63:0] diag_file_words;
-assign diag_file_words = {
-    diag_file_bytes[55:48], diag_file_bytes[63:56],
-    diag_file_bytes[39:32], diag_file_bytes[47:40],
-    diag_file_bytes[23:16], diag_file_bytes[31:24],
-    diag_file_bytes[7:0],   diag_file_bytes[15:8]};
-wire diag_fetch_seen;
-wire [23:0] diag_fetch_addr;
-reg diag_vector_pending, diag_vector_seen;
-reg [63:0] diag_vector_line;
-// Sample on the same acknowledged clock edge used by the 68000 ROM cache.
-always @(posedge clk_sys) begin
-    if (reset) begin
-        diag_vector_seen <= 0;
-        diag_vector_pending <= 0;
-        diag_vector_line <= 0;
-    end else if (!diag_vector_seen && !rom_load_busy) begin
-        if (sdr_cpu_req != sdr_cpu_ack && sdr_cpu_addr == (cart_prog_base == 0 ? CART_PROG_ROM_SDR_BASE[26:0] : 27'd0))
-            diag_vector_pending <= 1;
-        if (diag_vector_pending && sdr_cpu_req == sdr_cpu_ack) begin
-            diag_vector_seen <= 1;
-            diag_vector_pending <= 0;
-            diag_vector_line <= sdr_cpu_dout;
-        end
-    end
-end
-
 // Work RAM as the APF nonvolatile slot 2 (bridge 0x20000000, 128 KiB).
 wire        nv_req, nv_we, nv_ack;
 wire [14:0] nv_addr;
@@ -614,7 +564,7 @@ PGM #(.ENABLE_SAVESTATES(1'b1)) pgm_inst(
 
     .audio_out(pcm),
 
-    .diag_fetch_seen, .diag_fetch_addr,
+    .diag_fetch_seen(), .diag_fetch_addr(),
     .sdr_cpu_addr(sdr_cpu_addr),
     .sdr_cpu_q(sdr_cpu_dout),
     .sdr_cpu_req(sdr_cpu_req),
@@ -663,23 +613,14 @@ PGM #(.ENABLE_SAVESTATES(1'b1)) pgm_inst(
 wire [23:0] game_rgb;
 wire game_de, game_hs, game_vs;
 pgm_av av(.video_rgb(game_rgb), .video_de(game_de), .video_hs(game_hs), .video_vs(game_vs), .*);
-reg saw_cpu_read = 0, saw_color = 0;
+reg saw_color = 0;
 always @(posedge clk_sys) begin
-    if (reset) begin
-        saw_cpu_read <= 0;
-        saw_color <= 0;
-    end else begin
-        if (sdr_cpu_req != sdr_cpu_ack) saw_cpu_read <= 1;
-        if (core_ce_pix && !core_hb && !core_vb && |{core_r,core_g,core_b}) saw_color <= 1;
-    end
+    if (reset) saw_color <= 0;
+    else if (core_ce_pix && !core_hb && !core_vb && |{core_r,core_g,core_b}) saw_color <= 1;
 end
+// Loading screen (progress bar) until the game draws something.
 pgm_boot_video boot_video(
-    .diag_file_seen(diag_file_position[19]), .diag_file_words,
-    .diag_write_valid(&diag_write_seen), .diag_write_words,
-    .clk_sys, .diag_vector_seen, .diag_vector_line, .diag_fetch_seen, .diag_fetch_addr,
-    .clk_vid, .show(reset || !saw_color || cont1_key[9]), .read_error,
-    .status({saw_color, saw_cpu_read, !reset, supported_type1,
-             stream_loaded, file_offset != 0, dataslot_allcomplete, workram_ready, init_done, pll_locked}),
+    .clk_vid, .show(reset || !saw_color), .read_error,
     .progress(stream_loaded ? 8'hff : file_offset[25:18]), .game_rgb, .game_de, .game_hs, .game_vs,
     .video_rgb, .video_de, .video_hs, .video_vs);
 endmodule
