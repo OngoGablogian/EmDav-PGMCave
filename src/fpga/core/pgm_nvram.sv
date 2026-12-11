@@ -23,8 +23,7 @@
 //     the only writer of work RAM; DMA only reads it);
 //   - every later word from a 256-word ring that is filled ahead of APF.
 // A save happens when the core is being left (or, with sleep, as the Pocket
-// sleeps). The first read holds the PGM in reset (hold_pgm; core_top only
-// hands work RAM over instead, if the game is frozen for a sleep):
+// sleeps). The first read holds the PGM in reset (hold_pgm):
 // the 68000 and the IGS023 DMA stop at once and work RAM belongs to the ring
 // filler, which streams it at about 200 ns per word while APF is still on the
 // first KiB. A Gray-coded copy of APF's read position keeps the filler from
