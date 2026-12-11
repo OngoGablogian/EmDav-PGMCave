@@ -78,13 +78,13 @@ module memory_stream #(parameter COUNT = 32)
     reg [31:0] current_addr;
     reg [2:0]  word_counter;  // 0-7 for tracking position in 64-bit word
     reg [63:0] buffer;        // Buffer for read/write operations
-    reg [31:0] chunk_remaining;
+    reg [19:0] chunk_remaining;   // Pocket: chunks are at most 64Ki entries
     reg [3:0]  query_delay;
     reg [1:0]  chunk_width;
     reg [CHUNK_BITS-1:0] chunk_index;
     reg        is_reading;
 
-    reg [31:0] next_chunk_address;
+    reg [19:0] next_chunk_address;
     wire chunk_data_ack = data_ack;
     wire [63:0] chunk_read_data = read_data;
 

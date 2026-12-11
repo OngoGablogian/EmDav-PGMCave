@@ -763,6 +763,19 @@ set_global_assignment -name AUTO_SHIFT_REGISTER_RECOGNITION OFF
 # BALANCED instead of AGGRESSIVE PERFORMANCE: with save states the design
 # no longer fits with the extra logic that mode adds (duplication etc.).
 set_global_assignment -name OPTIMIZATION_MODE BALANCED
+# Synthesize the blocks that run at 50 MHz or slower (or only while
+# loading or saving) for area: the design is at the edge of the FPGA.
+# The SDRAM, CRAM, 68000, IGS023 and ARM keep the default technique.
+set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "core_top:ic|PGM:pgm_inst|save_state_data:restore_support.save_state_data"
+set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "core_top:ic|PGM:pgm_inst|auto_save_adaptor2:z80_ss_adaptor"
+set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "core_top:ic|PGM:pgm_inst|ssbus_mux:ssmux"
+set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "core_top:ic|PGM:pgm_inst|ics2115:ics2115"
+set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "core_top:ic|PGM:pgm_inst|tv80s:z80"
+set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "core_top:ic|pgm_savestate:savestate"
+set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "core_top:ic|pgm_nvram:nvram"
+set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "core_top:ic|pgm_slot_stream:stream"
+set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "core_top:ic|rom_loader:rom_loader"
+set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "core_top:ic|pgm_boot_video:boot_video"
 set_global_assignment -name OPTIMIZE_HOLD_TIMING "ALL PATHS"
 set_global_assignment -name FINAL_PLACEMENT_OPTIMIZATION ALWAYS
 set_global_assignment -name ROUTER_CLOCKING_TOPOLOGY_ANALYSIS ON
