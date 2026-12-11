@@ -30,7 +30,7 @@ module pgm_savestate #(
     // the same hardware, so the blob is the same size each time: MiSTer's
     // states (both checked) are 658,264 bytes; this port leaves out the ASIC3
     // (24 bytes with its chunk header), IGS025 (32) and IGS022 (4,112 +
-    // 2 x 8,200), so 637,696. The last 8 bytes of the window hold "PGMS" and
+    // 2 x 8,200), so 637,808 (with the Z80's 112). The last 8 bytes of the window hold "PGMS" and
     // the game ID (see id_pair). A blob that would overlap them is an error.
     parameter [31:0] SIZE     = 32'd655_360     // 640 KiB
 )(
