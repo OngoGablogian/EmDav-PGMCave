@@ -19,10 +19,11 @@ set_multicycle_path -setup -end 2 -from [get_clocks pgm_dram] -to $pgm_read_samp
 # AS1C8M16PL-70BIN, asynchronous multiplexed bus. One address hold
 # cycle after ADV rises, four 20 ns write cycles, five read cycles after
 # OE falls. tAA=70, tOE=20, tWP=45, tAVH=2 ns. Include pin routing in
-# these windows with 15 ns output and 8 ns input. The 100 ns read window leaves 77 ns for tAA=70; address hold is at least 20 - 15 = 5 ns
-# (tAVH=2); the WE pulse spans six cycles, far over tWP=45 even with 15 ns of skew. No clock on CRAM.
+# these windows with 16 ns output and 8 ns input. The 100 ns read window leaves 76 ns for tAA=70; address hold is at least 20 - 16 = 4 ns
+# (tAVH=2), and more in practice, as every output pays the same ~6 ns of clock network and output buffer; the WE pulse spans six cycles,
+# far over tWP=45 even with 16 ns of skew. Most of each path is the fixed route to the pin, so the fit moves it by up to ~1 ns. No clock on CRAM.
 set pgm_cram_out [get_ports {cram0_dq[*] cram0_a[*] cram0_oe_n cram0_we_n cram0_adv_n cram0_ce0_n cram0_ce1_n cram0_cre cram0_lb_n cram0_ub_n}]
-set_max_delay 15.0 -from [get_registers {*|protect_memory|*}] -to $pgm_cram_out
+set_max_delay 16.0 -from [get_registers {*|protect_memory|*}] -to $pgm_cram_out
 set_max_delay 8.0 -from [get_ports {cram0_dq[*]}] -to [get_registers {*|protect_memory|read_data[*]}]
 # AS6C2016-55BIN async SRAM; 4 board clocks per DMA word gives 80 ns.
 # 80 - 11 - 10 = 59 ns for SRAM tAA=55 and PCB propagation.
