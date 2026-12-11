@@ -297,9 +297,16 @@ wire [7:0] game_dip = {4'h0, settings[3:0]};
 // Menu reset: hold the PGM in reset for ~1.3 ms after each "Reset game".
 reg        soft_reset_seen = 0;
 reg [15:0] soft_reset_count = 0;
+// APF Reset Enter (0x0010) once the game has run: freeze the game instead of
+// resetting it, so the machine state survives for a savestate (the Pocket
+// asks for the sleep savestate after it has stopped the core). The reset
+// happens at the following Reset Exit, if the Pocket restarts the core.
+reg        apf_started = 0;    // the game has been let run at least once
+always @(posedge clk_sys) if (apf_run[1]) apf_started <= 1;
+wire       apf_frozen = !apf_run[1] && apf_started;
 always @(posedge clk_sys) begin
     soft_reset_seen <= settings[4];
-    if (settings[4] != soft_reset_seen) soft_reset_count <= 16'hFFFF;
+    if (settings[4] != soft_reset_seen || (apf_run == 2'b01 && apf_started)) soft_reset_count <= 16'hFFFF;
     else if (soft_reset_count != 0) soft_reset_count <= soft_reset_count - 1'b1;
 end
 wire soft_reset = soft_reset_count != 0;
@@ -307,7 +314,7 @@ wire supported_type1 = board_cfg.flags == 0 && board_cfg.game == type1_game(boar
 wire nv_hold;   // pgm_nvram: PGM held in reset while APF reads the save
 wire nv_load_done, nv_clear_req;   // pgm_nvram: save loaded, rest of work RAM cleared
 wire [15:0] nv_clear_from;
-wire reset = !workram_ready || !apf_run[1] || rom_load_busy || !supported_type1 || soft_reset || nv_hold || !rtc_ready || !nv_load_done;
+wire reset = !workram_ready || (!apf_run[1] && !apf_started) || rom_load_busy || !supported_type1 || soft_reset || nv_hold || !rtc_ready || !nv_load_done;
 // The game instance supplies the byte length before the deferred read.
 reg [7:0] slot_region = 8'hff;
 always @(posedge clk_74a)
@@ -532,7 +539,7 @@ PGM #(.ENABLE_SAVESTATES(1'b1)) pgm_inst(
     .clk_arm25(clk_arm25),
     .reset(reset),
 
-    .pause(menu_pause),
+    .pause(menu_pause || apf_frozen),
 
     .nvram_wr(1'b0),
     .nvram_addr(17'd0),
