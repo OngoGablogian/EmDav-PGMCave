@@ -26,7 +26,9 @@ set_multicycle_path -hold -end 1 -from $z80_ir -to $z80_dest
 if {$::quartus(nameofexecutable) eq "quartus_fit"} {
     set pgm_board_clk [get_clocks -nowarn {ic|pll|mf_pllbase_inst|altera_pll_i|general[0].gpll~PLL_OUTPUT_COUNTER|divclk}]
     set pgm_memory_clk [get_clocks -nowarn {ic|pll|mf_pllbase_inst|altera_pll_i|general[1].gpll~PLL_OUTPUT_COUNTER|divclk}]
-    set_clock_uncertainty -add -enable_same_physical_edge -hold -from $pgm_board_clk -to $pgm_memory_clk 0.35
+    # 0.5 (was 0.35): rom_loader sdr_addr -> sdram ch3_addr_1 still missed
+    # hold by 67 ps at fast 0 C once the device was 95% full.
+    set_clock_uncertainty -add -enable_same_physical_edge -hold -from $pgm_board_clk -to $pgm_memory_clk 0.5
     # Same for the 50 MHz <-> ARM clock handoff (arm_rdata -> memReadDataReg
     # missed hold by 1 ps at fast 0 C once the device was 98% full).
     set pgm_arm_clk [get_clocks -nowarn {ic|pll|mf_pllbase_inst|altera_pll_i|general[5].gpll~PLL_OUTPUT_COUNTER|divclk}]
