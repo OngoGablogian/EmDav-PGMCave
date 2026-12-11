@@ -5,8 +5,11 @@
 // The ext port moves NVRAM between work RAM and the APF bridge (pgm_nvram),
 // 32 bits at a time: ext_addr selects 68000 words {ext_addr,0} (bits 31:16)
 // and {ext_addr,1} (bits 15:0), accessed back to back.
-// The ext port only runs while the PGM is held in reset (loading or saving),
-// so no 68000 or DMA bus cycle can ever collide with it.
+// The ext port only runs while the PGM is held in reset (loading or saving)
+// or held by hold (an NVRAM save while the game is frozen, see core_top): hold
+// keeps new 68000 cycles off work RAM, and a 68000 frozen mid-cycle (DONE)
+// keeps its cycle served while ext runs, as for ss. No DMA can run then
+// (the frozen 68000 grants no bus), and an ext read drops out if one does.
 // ext_ack pulses for one clock when an access completes; hold ext_req (with
 // stable ext_* inputs) until then and drop it afterwards.
 //
@@ -17,12 +20,12 @@
 // at a time while the PGM is paused for a save or restore, using the 68000
 // read/write timing. The pause can freeze the 68000 mid-cycle, leaving its
 // cycle selected in DONE, so an ss access may also start from DONE and goes
-// back there. ss reads land in ext_rdata[15:0] (the ext port only runs with
-// the PGM in reset, ss only while it runs), so the 68000's read data is kept
-// and no new register samples the SRAM pins (they have tight I/O timing).
+// back there. ss reads land in ext_rdata[15:0], so the 68000's read data is
+// kept and no new register samples the SRAM pins (they have tight I/O timing);
+// pgm_workram_ss copies the word at ss_ack, as an ext read may follow.
 // Restore writes are snooped like 68000 writes.
 module pgm_work_sram(
-    input wire clk, reset, power_reset, dma, cpu_selected,
+    input wire clk, reset, hold, power_reset, dma, cpu_selected,
     input wire [15:0] address, cpu_wdata,
     input wire [1:0] write_lanes,
     output wire [15:0] q, output wire wait_cpu, output logic ready = 0,
@@ -58,6 +61,7 @@ module pgm_work_sram(
     logic cpu_served = 0;      // the selected 68000 cycle has completed
     logic ss_cycle = 0;        // the current read/write cycle is an ss access
     logic ss_ret_done = 0;     // ...started from DONE: return there afterwards
+    logic ext_ret_done = 0;    // ext access started from DONE: return there afterwards
     wire  ss_start = ss_req && !ss_ack && !dma && !reset && ready;
     assign ss_rdata = ext_rdata[15:0];
     wire ext_state = state == EXT_READ || state == EXT_SETUP ||
@@ -66,7 +70,7 @@ module pgm_work_sram(
     wire cpu_writing = state == SETUP_WRITE || state == WRITE_WORD || state == HOLD_WRITE;
     wire reading = ready && (dma || state == READ_WORD || state == EXT_READ);
     wire writing = cpu_writing || ext_writing;
-    wire ext_start = ext_req && !ext_ack && !dma && reset;
+    wire ext_start = ext_req && !ext_ack && !dma && (reset || hold);
     wire [15:0] ext_word = ext_half ? ext_wdata_l[15:0] : ext_wdata_l[31:16];
     assign sram_a = {1'b0, !ready ? clear_addr : dma ? address :
                            ext_state ? {ext_addr_l, ext_half} : latched_addr};
@@ -102,7 +106,7 @@ module pgm_work_sram(
             IDLE: if (!ready) begin
                 count <= 0;
                 state <= SETUP_WRITE;
-            end else if (cpu_selected && !dma && !reset) begin
+            end else if (cpu_selected && !dma && !reset && !hold) begin
                 latched_addr <= address;
                 latched_write <= cpu_wdata;
                 lanes <= write_lanes;
@@ -121,6 +125,7 @@ module pgm_work_sram(
                 ext_wdata_l <= ext_wdata;
                 ext_half <= 0;
                 count <= 0;
+                ext_ret_done <= 0;
                 state <= ext_we ? EXT_SETUP : EXT_READ;
             end
             READ_WORD: begin
@@ -176,10 +181,17 @@ module pgm_work_sram(
                 ss_cycle <= 1;
                 ss_ret_done <= 1;
                 state <= ss_we ? SETUP_WRITE : READ_WORD;
+            end else if (ext_start) begin
+                ext_addr_l <= ext_addr;
+                ext_wdata_l <= ext_wdata;
+                ext_half <= 0;
+                count <= 0;
+                ext_ret_done <= 1;
+                state <= ext_we ? EXT_SETUP : EXT_READ;
             end
             EXT_READ: if (dma) begin
                 // Cannot happen in reset; drop the read, ext_req stays up for a retry.
-                state <= IDLE;
+                state <= ext_ret_done ? DONE : IDLE;
             end else begin
                 count <= count+1'b1;
                 if (count == 3) begin
@@ -190,7 +202,7 @@ module pgm_work_sram(
                     end else begin
                         ext_rdata[15:0] <= sram_dq;
                         ext_ack <= 1;
-                        state <= IDLE;
+                        state <= ext_ret_done ? DONE : IDLE;
                     end
                 end
             end
@@ -206,7 +218,7 @@ module pgm_work_sram(
                     state <= EXT_SETUP;
                 end else begin
                     ext_ack <= 1;
-                    state <= IDLE;
+                    state <= ext_ret_done ? DONE : IDLE;
                 end
             end
             default: state <= IDLE;
@@ -229,12 +241,13 @@ module pgm_workram_ss #(parameter SS_IDX = 1) (
     input wire [15:0] rdata
 );
     reg done = 0;
+    reg [15:0] rdata_q = 0;   // ext reads (NVRAM, frozen game) reuse pgm_work_sram's register
     always @(posedge clk) begin
         ssbus.setup(SS_IDX, 32'h0001_0000, 1);
         if (ssbus.access(SS_IDX)) begin
             if (done) begin
                 if (ssbus.write) ssbus.write_ack(SS_IDX);
-                else ssbus.read_response(SS_IDX, {48'd0, rdata});   // held by pgm_work_sram
+                else ssbus.read_response(SS_IDX, {48'd0, rdata_q});
             end else if (!req) begin
                 req <= 1;
                 we <= ssbus.write;
@@ -243,6 +256,7 @@ module pgm_workram_ss #(parameter SS_IDX = 1) (
             end else if (ack) begin
                 req <= 0;
                 done <= 1;
+                rdata_q <= rdata;
             end
         end else begin
             done <= 0;

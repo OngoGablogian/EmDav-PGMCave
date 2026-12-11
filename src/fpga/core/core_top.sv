@@ -297,16 +297,29 @@ wire [7:0] game_dip = {4'h0, settings[3:0]};
 // Menu reset: hold the PGM in reset for ~1.3 ms after each "Reset game".
 reg        soft_reset_seen = 0;
 reg [15:0] soft_reset_count = 0;
-// APF Reset Enter (0x0010) once the game has run: freeze the game instead of
-// resetting it, so the machine state survives for a savestate (the Pocket
-// asks for the sleep savestate after it has stopped the core). The reset
-// happens at the following Reset Exit, if the Pocket restarts the core.
-reg        apf_started = 0;    // the game has been let run at least once
-always @(posedge clk_sys) if (apf_run[1]) apf_started <= 1;
+// Sleep and wake. The order of the Pocket's commands around a sleep isn't
+// documented, so none of them may lose the game state before the savestate:
+//  - APF Reset Enter (0x0010) once the game has run freezes the game (the
+//    menu pause) instead of resetting it. The reset happens at the next Reset
+//    Exit, if the Pocket restarts the core.
+//  - An NVRAM save read while frozen keeps the game frozen; only work RAM
+//    is handed to pgm_nvram (pgm_work_sram hold) instead of a reset.
+//  - On wake the Pocket may load the savestate before its first Reset Exit:
+//    a load request lets the game start (frozen), so the load can run.
+reg        apf_ran = 0;        // APF has let the game run (Reset Exit) at least once
+always @(posedge clk_sys) if (apf_run[1]) apf_ran <= 1;
+(* async_reg = "true" *) reg [1:0] ss_load_sync = 0;
+reg        ss_load_go = 0;     // a savestate load was requested
+always @(posedge clk_sys) begin
+    ss_load_sync <= {ss_load_sync[0], savestate_load};
+    if (!pll_locked) ss_load_go <= 0;
+    else if (ss_load_sync[1]) ss_load_go <= 1;
+end
+wire       apf_started = apf_ran || ss_load_go;
 wire       apf_frozen = !apf_run[1] && apf_started;
 always @(posedge clk_sys) begin
     soft_reset_seen <= settings[4];
-    if (settings[4] != soft_reset_seen || (apf_run == 2'b01 && apf_started)) soft_reset_count <= 16'hFFFF;
+    if (settings[4] != soft_reset_seen || (apf_run == 2'b01 && apf_ran)) soft_reset_count <= 16'hFFFF;
     else if (soft_reset_count != 0) soft_reset_count <= soft_reset_count - 1'b1;
 end
 wire soft_reset = soft_reset_count != 0;
@@ -314,7 +327,8 @@ wire supported_type1 = board_cfg.flags == 0 && board_cfg.game == type1_game(boar
 wire nv_hold;   // pgm_nvram: PGM held in reset while APF reads the save
 wire nv_load_done, nv_clear_req;   // pgm_nvram: save loaded, rest of work RAM cleared
 wire [15:0] nv_clear_from;
-wire reset = !workram_ready || (!apf_run[1] && !apf_started) || rom_load_busy || !supported_type1 || soft_reset || nv_hold || !rtc_ready || !nv_load_done;
+wire nv_freeze = nv_hold && apf_frozen;   // NVRAM save with the game frozen: no reset
+wire reset = !workram_ready || (!apf_run[1] && !apf_started) || rom_load_busy || !supported_type1 || soft_reset || (nv_hold && !apf_frozen) || !rtc_ready || !nv_load_done;
 // The game instance supplies the byte length before the deferred read.
 reg [7:0] slot_region = 8'hff;
 always @(posedge clk_74a)
@@ -530,7 +544,7 @@ always @(posedge clk_sys) inmenu_sync <= {inmenu_sync[0], osnotify_inmenu};
 wire menu_pause = inmenu_sync[1] && settings[5];
 
 PGM #(.ENABLE_SAVESTATES(1'b1)) pgm_inst(
-    .sram_power_reset(!pll_locked), .workram_ready,
+    .sram_power_reset(!pll_locked), .workram_hold(nv_freeze), .workram_ready,
     .workram_clear_req(nv_clear_req), .workram_clear_from(nv_clear_from),
     .nv_req, .nv_we, .nv_addr, .nv_wdata, .nv_ack, .nv_rdata,
     .nv_snoop_we, .nv_snoop_addr, .nv_snoop_data, .nv_snoop_lanes,

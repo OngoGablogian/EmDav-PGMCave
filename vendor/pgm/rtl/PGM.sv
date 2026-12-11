@@ -22,6 +22,7 @@ module PGM #(
     parameter bit ENABLE_SAVESTATES = 1
 )(
     input wire sram_power_reset,
+    input wire workram_hold,         // NVRAM save with the game frozen (pgm_work_sram hold)
     output wire workram_ready,
     // Work RAM clear after the save has loaded (see pgm_nvram)
     input wire workram_clear_req,
@@ -660,7 +661,7 @@ assign nvram_q_word = 16'd0;
 wire        ws_req, ws_we, ws_ack;
 wire [15:0] ws_addr, ws_wdata, ws_rdata;
 pgm_work_sram work_ram (
-    .clk(clk), .reset(reset), .power_reset(sram_power_reset), .ready(workram_ready), .dma(workram_dma),
+    .clk(clk), .reset(reset), .hold(workram_hold), .power_reset(sram_power_reset), .ready(workram_ready), .dma(workram_dma),
     .clear_req(workram_clear_req), .clear_from(workram_clear_from),
     .cpu_selected(!cpu_as_n && !WORKRAMn), .address(workram_addr),
     .cpu_wdata(workram_data), .write_lanes({!workram_uds_n,!workram_lds_n}),
