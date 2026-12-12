@@ -524,12 +524,15 @@ always @(posedge clk_sys) inmenu_sync <= {inmenu_sync[0], osnotify_inmenu};
 wire menu_pause = inmenu_sync[1] && settings[5];
 
 // Pause button: L on player 1's controller toggles the same pause. It clears
-// whenever the PGM is reset (a new game, Reset Game).
+// whenever the PGM is reset (a new game, Reset Game) or a Memory is loaded:
+// a paused 68000 can't run the restore's register reload or rebuild the
+// sprite list, so a load while paused showed a garbled frame until unpaused.
+// L is ignored while the Pocket menu is open (the core still sees the pad).
 reg l_prev = 0, button_pause = 0;
 always @(posedge clk_sys) begin
     l_prev <= trig_l[0];
-    if (reset) button_pause <= 0;
-    else if (trig_l[0] && !l_prev) button_pause <= !button_pause;
+    if (reset || ss_do_restore) button_pause <= 0;
+    else if (trig_l[0] && !l_prev && !inmenu_sync[1]) button_pause <= !button_pause;
 end
 
 PGM #(.ENABLE_SAVESTATES(1'b1)) pgm_inst(
