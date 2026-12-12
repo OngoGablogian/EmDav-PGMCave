@@ -650,7 +650,14 @@ PGM #(.ENABLE_SAVESTATES(1'b1)) pgm_inst(
 );
 wire [23:0] game_rgb;
 wire game_de, game_hs, game_vs;
-pgm_av av(.video_rgb(game_rgb), .video_de(game_de), .video_hs(game_hs), .video_vs(game_vs), .*);
+// While a Memory loads, the IGS023 shows VRAM and palette as they are being
+// rewritten, then a frame or two while the game rebuilds its sprites: show
+// black until the loaded frame is ready. Mute while paused (the sound chip
+// is stopped mid-sample) and while a Memory is saved or loaded.
+wire av_blank = ss_do_restore || restoring || post_load;
+wire av_mute = av_blank || ss_state != 0 || ((menu_pause || button_pause) && !post_load);
+pgm_av av(.video_rgb(game_rgb), .video_de(game_de), .video_hs(game_hs), .video_vs(game_vs),
+          .blank(av_blank), .mute(av_mute), .*);
 reg saw_color = 0;
 always @(posedge clk_sys) begin
     if (reset) saw_color <= 0;

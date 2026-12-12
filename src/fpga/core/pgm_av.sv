@@ -5,6 +5,8 @@ module pgm_av (
     input wire core_hb, core_vb, core_hs, core_vs,
     input wire [7:0] core_r, core_g, core_b,
     input wire [15:0] pcm,
+    input wire blank,   // black picture (while a Memory is being loaded)
+    input wire mute,    // silence (while paused or saving/loading a Memory)
     output wire video_rgb_clock, video_rgb_clock_90, video_skip,
     output reg video_de = 0, video_hs = 0, video_vs = 0,
     output reg [23:0] video_rgb = 0,
@@ -18,7 +20,7 @@ module pgm_av (
     // between system rising edges, then capture one pixel every 5 cycles.
     reg [27:0] pixel = 0;
     always @(negedge clk_sys)
-        pixel <= {core_vs, core_hs, core_vb, core_hb, core_r, core_g, core_b};
+        pixel <= {core_vs, core_hs, core_vb, core_hb, blank ? 24'h0 : {core_r, core_g, core_b}};
 
     reg hs_last = 0, vs_last = 0;
     always @(posedge clk_vid) begin
@@ -38,7 +40,7 @@ module pgm_av (
     always @(posedge clk_sys) begin
         request_sync <= {request_sync[1:0], request};
         if (request_sync[2] != ack) begin
-            held_sample <= pcm;
+            held_sample <= mute ? 16'h0 : pcm;
             ack <= request_sync[2];
         end
     end

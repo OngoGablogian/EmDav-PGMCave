@@ -64,7 +64,8 @@ The PGM's 128 KiB work RAM is battery-backed on the real board, and the CAVE gam
 
 - **Clock:** the PGM's V3021 clock starts from the Pocket's time, which the Pocket sends once at boot, and then runs on its own. The game waits for that time (up to ~3 s).
 - **Pause:** with **Pause in Menu** on, opening the Pocket menu stops the 68000, protection ARM, Z80, sound and clock chip at the next frame boundary (the pause MiSTer uses for its OSD), and the game carries on from the same frame when the menu closes.
-- **Pause button:** **L** on player 1's controller toggles the same pause (it's ignored while the Pocket menu is open). A reset (a new game, **Reset Game**) or loading a Memory clears it, so the game carries on from the loaded state once the menu closes. After a load the game runs for up to two frames even behind the menu, so the 68000 can reload its registers and the sprite list is rebuilt before the picture is held.
+- **Pause button:** **L** on player 1's controller toggles the same pause (it's ignored while the Pocket menu is open). A reset (a new game, **Reset Game**) or loading a Memory clears it, so the game carries on from the loaded state once the menu closes. After a load the game runs for up to two frames even behind the menu, so the 68000 can reload its registers and the sprite list is rebuilt before the picture is held. The picture is black until then, rather than showing video and palette RAM as they are rewritten.
+- **Sound while paused:** the sound is muted while the game is paused (menu or **L**) and while a Memory is saved or loaded; the stopped sound chip otherwise left a faint static.
 
 ## Memories (save states)
 
