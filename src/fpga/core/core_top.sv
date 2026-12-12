@@ -528,6 +528,31 @@ wire menu_pause = inmenu_sync[1] && settings[5];
 // a paused 68000 can't run the restore's register reload or rebuild the
 // sprite list, so a load while paused showed a garbled frame until unpaused.
 // L is ignored while the Pocket menu is open (the core still sees the pad).
+// After a Memory is restored, let the game run until two vblanks have passed
+// even if a pause is on (the menu is open during a load): the 68000 has to
+// reload its registers and the IGS023 rebuild the sprite list from the loaded
+// RAM. Paused straight away, the screen showed loaded backgrounds with the
+// old sprites for a frame. The game moves on by at most two frames.
+reg restoring = 0, post_load = 0, vb_prev = 0, post_vb = 0;
+always @(posedge clk_sys) begin
+    vb_prev <= core_vb;
+    if (reset) begin
+        restoring <= 0;
+        post_load <= 0;
+    end else if (ss_do_restore) begin
+        restoring <= 1;          // held until the PGM's savestate logic starts
+    end else if (restoring) begin
+        if (ss_state == 0) begin // restore finished
+            restoring <= 0;
+            post_load <= 1;
+            post_vb <= 0;
+        end
+    end else if (post_load && core_vb && !vb_prev) begin
+        post_vb <= 1;
+        if (post_vb) post_load <= 0;
+    end
+end
+
 reg l_prev = 0, button_pause = 0;
 always @(posedge clk_sys) begin
     l_prev <= trig_l[0];
@@ -545,7 +570,7 @@ PGM #(.ENABLE_SAVESTATES(1'b1)) pgm_inst(
     .clk_arm25(clk_arm25),
     .reset(reset),
 
-    .pause(menu_pause || button_pause),
+    .pause((menu_pause || button_pause) && !post_load),
 
     .nvram_wr(1'b0),
     .nvram_addr(17'd0),
