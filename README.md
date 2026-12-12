@@ -13,6 +13,7 @@ Changes from EmDav's release:
 - **Test mode and reset** in the Pocket menu, which give access to each game's test menu (autofire, difficulty, continues and so on).
 - **NVRAM saving**, so test-menu settings and high scores survive power-off. This also lets the newer DOJ Black Label and the Blue Label Arrange boot, and keep booting after their settings are changed.
 - **Pause in Menu**: gameplay pauses while the Pocket menu is open (can be turned off).
+- **Pause button**: **L** pauses and resumes the game.
 - **A running clock**: the PGM's clock chip starts from the Pocket's time and keeps running.
 - **Loading another game from the core menu** works (it used to hang on the loading screen).
 - **Menu entries for every version**, named after their MRA files, with default NVRAM saves.
@@ -62,6 +63,7 @@ The PGM's 128 KiB work RAM is battery-backed on the real board, and the CAVE gam
 
 - **Clock:** the PGM's V3021 clock starts from the Pocket's time, which the Pocket sends once at boot, and then runs on its own. The game waits for that time (up to ~3 s).
 - **Pause:** with **Pause in Menu** on, opening the Pocket menu stops the 68000, protection ARM, Z80, sound and clock chip at the next frame boundary (the pause MiSTer uses for its OSD), and the game carries on from the same frame when the menu closes.
+- **Pause button:** **L** on player 1's controller toggles the same pause, menu or not. A reset (a new game, **Reset Game**) clears it.
 
 ## Loading games
 

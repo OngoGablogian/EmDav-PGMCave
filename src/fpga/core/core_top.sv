@@ -464,13 +464,14 @@ end
 wire [15:0] pad[0:3];
 assign {pad[3],pad[2],pad[1],pad[0]} = {cont4_key[15:0],cont3_key[15:0],cont2_key[15:0],cont1_key[15:0]};
 wire [9:0] joystick[0:3];
-wire [3:0] start, coin;
+wire [3:0] start, coin, trig_l;
 genvar p;
 generate for (p=0;p<4;p=p+1) begin : controls
     reg [15:0] meta=0, key=0;
     always @(posedge clk_sys) begin meta <= pad[p]; key <= meta; end
     assign joystick[p] = {key[9:4], key[0],key[1],key[2],key[3]};
     assign start[p] = key[15];
+    assign trig_l[p] = key[8];
     coin_pulse coin_stretch(.clk(clk_sys), .vblank(core_vb), .button(key[14]), .pulse(coin[p]));
 end
 endgenerate
@@ -553,6 +554,15 @@ pgm_nvram nvram(
 always @(posedge clk_sys) inmenu_sync <= {inmenu_sync[0], osnotify_inmenu};
 wire menu_pause = inmenu_sync[1] && settings[5];
 
+// Pause button: L on player 1's controller toggles the same pause. It clears
+// whenever the PGM is reset (a new game, Reset Game).
+reg l_prev = 0, button_pause = 0;
+always @(posedge clk_sys) begin
+    l_prev <= trig_l[0];
+    if (reset) button_pause <= 0;
+    else if (trig_l[0] && !l_prev) button_pause <= !button_pause;
+end
+
 PGM #(.ENABLE_SAVESTATES(1'b0)) pgm_inst(
     .sram_power_reset(!pll_locked), .workram_ready,
     .workram_clear_req(nv_clear_req), .workram_clear_from(nv_clear_from),
@@ -563,7 +573,7 @@ PGM #(.ENABLE_SAVESTATES(1'b0)) pgm_inst(
     .clk_arm25(clk_arm25),
     .reset(reset),
 
-    .pause(menu_pause),
+    .pause(menu_pause || button_pause),
 
     .nvram_wr(1'b0),
     .nvram_addr(17'd0),

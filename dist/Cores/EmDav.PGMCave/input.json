@@ -34,6 +34,11 @@
             "id": 5,
             "name": "Start",
             "key": "pad_btn_start"
+          },
+          {
+            "id": 6,
+            "name": "Pause",
+            "key": "pad_trig_l"
           }
         ]
       },

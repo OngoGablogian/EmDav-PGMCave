@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Linux build of the Pocket bitstream, run inside an ubuntu:22.04 container by
-# .github/workflows/build.yml. Mirrors Build.ps1: map -> fit -> asm, a fresh
-# quartus_sta per timing corner (Check-Corner.tcl), then the final checks and
+# .github/workflows/build.yml. Like Build.ps1: map, then fit and a fresh
+# quartus_sta per timing corner (Check-Corner.tcl), retrying the fit with the
+# next seed in FIT_SEEDS if timing fails, then asm, and the final checks and
 # bit-reversal in tools/finish_build.py.
 #
 # Local use (Docker, from the repository root):
@@ -24,21 +25,53 @@ fi
 command -v quartus_map >/dev/null || { echo "Quartus not found in $QUARTUS_ROOT/bin" >&2; exit 1; }
 quartus_sh --version | head -n 3
 
+# Fitter seeds to try, in order. The device is ~95% full, so a fit can miss
+# timing by a few hundredths of a nanosecond on whichever path it happened to
+# place worst; another seed places differently. Seed 1 is Quartus's default,
+# so a build that passes first time is the same as before.
+FIT_SEEDS="${FIT_SEEDS:-1 2 3}"
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT/src/fpga"
-for stage in quartus_map quartus_fit quartus_asm; do
-    echo "::group::$stage"
-    "$stage" ap_core
-    echo "::endgroup::"
-done
+echo "::group::quartus_map"
+quartus_map ap_core
+echo "::endgroup::"
+
 # A fresh STA process per corner avoids a Quartus 23.1 internal error when it
-# changes delay models on this design (same as Build.ps1).
-for model in fast slow; do
-    for temperature in 0 85; do
-        echo "::group::timing $model ${temperature}C"
-        quartus_sta -t ../../tools/Check-Corner.tcl "$model" "$temperature"
-        echo "::endgroup::"
+# changes delay models on this design (same as Build.ps1). Check-Corner.tcl
+# fails on the first violation, so a failed seed is found quickly.
+check_timing() {
+    for model in fast slow; do
+        for temperature in 0 85; do
+            echo "::group::timing $model ${temperature}C (seed $1)"
+            if ! quartus_sta -t ../../tools/Check-Corner.tcl "$model" "$temperature"; then
+                echo "::endgroup::"
+                echo "::warning::Seed $1 missed timing at $model ${temperature}C"
+                return 1
+            fi
+            echo "::endgroup::"
+        done
     done
+}
+
+met=""
+for seed in $FIT_SEEDS; do
+    echo "::group::quartus_fit (seed $seed)"
+    quartus_fit ap_core --seed="$seed"
+    echo "::endgroup::"
+    if check_timing "$seed"; then
+        met="$seed"
+        break
+    fi
 done
+if [ -z "$met" ]; then
+    echo "::error::Timing was not met with any fitter seed ($FIT_SEEDS); the reports are from the last one"
+    exit 1
+fi
+echo "::notice::Timing met with fitter seed $met"
+
+echo "::group::quartus_asm"
+quartus_asm ap_core
+echo "::endgroup::"
 cd "$ROOT"
 python3 tools/finish_build.py
