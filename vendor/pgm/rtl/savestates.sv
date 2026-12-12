@@ -167,8 +167,10 @@ typedef enum {
     ST_CHECK_READ,
     ST_READY,
     ST_PREPARE_WRITE,
+    ST_MAP_WRITE,
     ST_DO_WRITE,
     ST_PREPARE_READ,
+    ST_MAP_READ,
     ST_DO_READ,
     ST_WAIT_IDLE
 } state_t;
@@ -177,6 +179,9 @@ state_t state = ST_INIT;
 reg [COUNT_WIDTH - 1:0] count;
 reg [COUNT_WIDTH - 1:0] addr;
 reg [(DEVICE_WIDTH + STATE_WIDTH - 1):0] idx_map[2**COUNT_WIDTH];
+// Pocket: read the map through a registered port so it infers block RAM.
+reg [(DEVICE_WIDTH + STATE_WIDTH - 1):0] map_q;
+always @(posedge clk) map_q <= idx_map[addr];
 
 always @(posedge clk) begin
     ssbus.setup(SS_IDX, 32'(count), 2);
@@ -231,7 +236,11 @@ always @(posedge clk) begin
         end
 
         ST_PREPARE_WRITE: begin
-            { device_idx, state_idx } <= idx_map[addr];
+            state <= ST_MAP_WRITE;
+        end
+
+        ST_MAP_WRITE: begin
+            { device_idx, state_idx } <= map_q;
             wr <= 1;
             state <= ST_DO_WRITE;
         end
@@ -243,7 +252,11 @@ always @(posedge clk) begin
         end
 
         ST_PREPARE_READ: begin
-            { device_idx, state_idx } <= idx_map[addr];
+            state <= ST_MAP_READ;
+        end
+
+        ST_MAP_READ: begin
+            { device_idx, state_idx } <= map_q;
             rd <= 1;
             state <= ST_DO_READ;
         end
