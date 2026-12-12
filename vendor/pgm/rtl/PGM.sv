@@ -186,7 +186,9 @@ wire [15:0] cpu_data_out;
 wire [22:0] cpu_addr;
 wire [23:0] cpu_word_addr /* verilator public_flat */ = { cpu_addr, 1'b0 };
 wire IACKn = ~&cpu_fc;
-wire asic3_cs_n = !((cpu_word_addr[23:4] == 20'hc0400) && (~&cpu_ds_n));
+// Pocket (CAVE games only): the ASIC3 (Oriental Legend) is never present, so
+// it is never selected and synthesis removes it.
+wire asic3_cs_n = 1'b1;
 /////////////////////////////
 
 
@@ -206,6 +208,27 @@ ssbus_mux #(.COUNT(20)) ssmux(
     .slave(ssbus),
     .masters(ssb)
 );
+
+// Pocket (CAVE games only): the IGS022, IGS025 and ASIC3 are never used, and
+// the normal build prunes them. Keep them off the savestate bus so they stay
+// pruned (memory_stream skips devices that don't answer). They get idle
+// buses of their own instead.
+ssbus_if ss_unused_025(), ss_unused_022(), ss_unused_022_lo(), ss_unused_022_hi(), ss_unused_asic3();
+assign {ss_unused_asic3.data, ss_unused_asic3.addr, ss_unused_asic3.select} = 0;
+assign {ss_unused_asic3.write, ss_unused_asic3.read, ss_unused_asic3.query} = 0;
+assign {ssb[SSIDX_ASIC3].ack, ssb[SSIDX_ASIC3].data_out} = 0;
+assign {ss_unused_025.data, ss_unused_025.addr, ss_unused_025.select} = 0;
+assign {ss_unused_025.write, ss_unused_025.read, ss_unused_025.query} = 0;
+assign {ss_unused_022.data, ss_unused_022.addr, ss_unused_022.select} = 0;
+assign {ss_unused_022.write, ss_unused_022.read, ss_unused_022.query} = 0;
+assign {ss_unused_022_lo.data, ss_unused_022_lo.addr, ss_unused_022_lo.select} = 0;
+assign {ss_unused_022_lo.write, ss_unused_022_lo.read, ss_unused_022_lo.query} = 0;
+assign {ss_unused_022_hi.data, ss_unused_022_hi.addr, ss_unused_022_hi.select} = 0;
+assign {ss_unused_022_hi.write, ss_unused_022_hi.read, ss_unused_022_hi.query} = 0;
+assign {ssb[SSIDX_IGS025].ack, ssb[SSIDX_IGS025].data_out} = 0;
+assign {ssb[SSIDX_IGS022].ack, ssb[SSIDX_IGS022].data_out} = 0;
+assign {ssb[SSIDX_IGS022_RAM_LO].ack, ssb[SSIDX_IGS022_RAM_LO].data_out} = 0;
+assign {ssb[SSIDX_IGS022_RAM_HI].ack, ssb[SSIDX_IGS022_RAM_HI].data_out} = 0;
 
 always_ff @(posedge clk) begin
     ssb[SSIDX_GLOBAL].setup(SSIDX_GLOBAL, 1, 2); // 1, 32-bit value
@@ -634,6 +657,8 @@ wire [15:0] nvram_q_word;
 assign nvram_q = ~nvram_addr[0] ? nvram_q_word[7:0] : nvram_q_word[15:8];
 
 assign nvram_q_word = 16'd0;
+wire        ws_req, ws_we, ws_ack;
+wire [15:0] ws_addr, ws_wdata, ws_rdata;
 pgm_work_sram work_ram (
     .clk(clk), .reset(reset), .power_reset(sram_power_reset), .ready(workram_ready), .dma(workram_dma),
     .clear_req(workram_clear_req), .clear_from(workram_clear_from),
@@ -644,24 +669,21 @@ pgm_work_sram work_ram (
     .ext_ack(nv_ack), .ext_rdata(nv_rdata),
     .snoop_we(nv_snoop_we), .snoop_addr(nv_snoop_addr), .snoop_data(nv_snoop_data),
     .snoop_lanes(nv_snoop_lanes),
+    .ss_req(ws_req), .ss_we(ws_we), .ss_addr(ws_addr), .ss_wdata(ws_wdata),
+    .ss_ack(ws_ack), .ss_rdata(ws_rdata),
     .sram_a, .sram_dq, .sram_oe_n, .sram_we_n, .sram_ub_n, .sram_lb_n
 );
 
-m68k_ram_ss_adaptor #(.WIDTHAD(16), .SS_IDX(SSIDX_WORK_RAM)) workram_ss(
+// Pocket: work RAM is the external SRAM. m68k_ram_ss_adaptor expects a
+// one-cycle block RAM, so savestate accesses use pgm_work_sram's own ss port
+// (pgm_workram_ss) and the 68000/DMA side is wired directly.
+// (68000/DMA wiring: after igs023_dma_addr is declared, below)
+
+pgm_workram_ss #(.SS_IDX(SSIDX_WORK_RAM)) workram_ss(
     .clk,
-    .addr_in(workram_dma ? igs023_dma_addr : cpu_addr[15:0]),
-    .lds_n_in(workram_dma ? 1 : WORKRAMn | cpu_ds_n[0] | cpu_rw),
-    .uds_n_in(workram_dma ? 1 : WORKRAMn | cpu_ds_n[1] | cpu_rw),
-    .data_in(cpu_data_out),
-
-    .q(workram_q),
-
-    .addr_out(workram_addr),
-    .lds_n_out(workram_lds_n),
-    .uds_n_out(workram_uds_n),
-    .data_out(workram_data),
-
-    .ssbus(ssb[SSIDX_WORK_RAM])
+    .ssbus(ssb[SSIDX_WORK_RAM]),
+    .req(ws_req), .we(ws_we), .addr(ws_addr), .wdata(ws_wdata),
+    .ack(ws_ack), .rdata(ws_rdata)
 );
 
 wire [14:0] aram_addr;
@@ -769,6 +791,11 @@ wire [23:0] igs023_sdr_tile_addr;
 wire [23:0] igs023_sdr_sprite_addr;
 wire [25:0] igs023_sdr_arom_addr;
 wire [15:0] igs023_dma_addr;
+// Work RAM 68000/DMA wiring (see pgm_workram_ss above)
+assign workram_addr  = workram_dma ? igs023_dma_addr : cpu_addr[15:0];
+assign workram_lds_n = workram_dma ? 1'b1 : WORKRAMn | cpu_ds_n[0] | cpu_rw;
+assign workram_uds_n = workram_dma ? 1'b1 : WORKRAMn | cpu_ds_n[1] | cpu_rw;
+assign workram_data  = cpu_data_out;
 assign sdr_tile_addr = (cart_present && (igs023_sdr_tile_addr >= cart_tile_base))
                         ? CART_TILE_ROM_SDR_BASE[26:0] + { 3'd0, igs023_sdr_tile_addr - cart_tile_base }
                         : BIOS_TILE_ROM_SDR_BASE[26:0] + { 3'd0, igs023_sdr_tile_addr };
@@ -973,7 +1000,7 @@ pgm_asic3 #(.SS_IDX(SSIDX_ASIC3)) asic3(
     .cpu_rw(cpu_rw),
     .cpu_cs_n(asic3_cs_n),
 
-    .ssbus(ssb[SSIDX_ASIC3])
+    .ssbus(ss_unused_asic3)
 );
 
 // ---- Shared DDR protection cache --------------------------------------------
@@ -1030,7 +1057,7 @@ igs025 #(.SS_IDX(SSIDX_IGS025)) igs025(
 
     .trigger(prot_trigger),
 
-    .ssbus(ssb[SSIDX_IGS025])
+    .ssbus(ss_unused_025)
 );
 
 igs022 #(
@@ -1058,9 +1085,9 @@ igs022 #(
     .cache_rdata(prot_cache_rdata),
     .cache_ready(prot_cache_ready),
 
-    .ssbus(ssb[SSIDX_IGS022]),
-    .ss_ram_lo(ssb[SSIDX_IGS022_RAM_LO]),
-    .ss_ram_hi(ssb[SSIDX_IGS022_RAM_HI])
+    .ssbus(ss_unused_022),
+    .ss_ram_lo(ss_unused_022_lo),
+    .ss_ram_hi(ss_unused_022_hi)
 );
 
 // IGS027A ARM7 protection (pgm_arm type1/2/3).  TYPE1 (kovsh/photoy2k).
@@ -1273,7 +1300,8 @@ wire z80_ss_wr, z80_ss_rd, z80_ss_ack;
 wire [15:0] z80_ss_state_idx;
 wire [7:0] z80_ss_device_idx;
 
-auto_save_adaptor2 #(.SS_IDX(SSIDX_Z80)) z80_ss_adaptor(
+// Pocket: the tv80 has 24 state words, so a 32-entry map is enough.
+auto_save_adaptor2 #(.SS_IDX(SSIDX_Z80), .COUNT_WIDTH(5)) z80_ss_adaptor(
     .clk,
     .ssbus(ssb[SSIDX_Z80]),
     .rd(z80_ss_rd),

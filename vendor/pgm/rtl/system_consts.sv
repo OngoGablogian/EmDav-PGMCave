@@ -36,7 +36,8 @@ package system_consts;
     parameter int SSIDX_IGS027A_XOR   = 17;   // exrom XOR table (1KB)
     parameter int SSIDX_VERSION       = 18;   // build-version stamp (informational)
 
-    parameter bit [31:0] SS_DDR_BASE         = 32'h3E00_0000;
+    // Pocket: savestates live in free CRAM0 space (MiSTer: 0x3E00_0000).
+    parameter bit [31:0] SS_DDR_BASE         = 32'h3CE0_0000;
     // Free DDR window (was the sprite A-ROM, now moved to SDRAM).
     parameter bit [31:0] CART_A_ROM_DDR_BASE = 32'h3800_0000;
     parameter bit [31:0] DOWNLOAD_DDR_BASE   = 32'h3000_0000;
@@ -147,15 +148,14 @@ package system_consts;
     } game_t;
 
     // Restrict the FPGA build to IGS027A Type 1 cartridges.
+    // Pocket (CAVE-only core): only Ketsui, Espgaluda and DDP DOJ are accepted, so
+    // synthesis drops the other type1 games' decryption and fixes. Anything else
+    // maps to GAME_KET and core_top reports it unsupported.
     function automatic game_t type1_game(input game_t id);
         case (id)
-            GAME_KOVSH: type1_game = GAME_KOVSH;
-            GAME_PHOTOY2K: type1_game = GAME_PHOTOY2K;
             GAME_KET: type1_game = GAME_KET;
             GAME_ESPGAL: type1_game = GAME_ESPGAL;
             GAME_DDP3: type1_game = GAME_DDP3;
-            GAME_PUZZLI2: type1_game = GAME_PUZZLI2;
-            GAME_PSTAR: type1_game = GAME_PSTAR;
             default: type1_game = GAME_KET;
         endcase
     endfunction

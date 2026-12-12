@@ -551,7 +551,7 @@ module igs027a #(
         .m68k_rd(m68k_rd_q & bank_68k), .m68k_wr(m68k_wr_q & bank_68k),
         .m68k_off(m68k_off), .m68k_wdata(m68k_wd), .m68k_be(m68k_be),
         .m68k_q(c1_m68k_q), .m68k_ready(c1_m68k_rdy),
-        .ss_rd(ss_sh_rd & ss_chip), .ss_wr(ss_sh_wr & ss_chip),
+        .ss_rd(ss_sh_rd & ss_chip & arm_type3), .ss_wr(ss_sh_wr & ss_chip & arm_type3), // Pocket: chip1 is type3-only; keep it out of savestates otherwise
         .ss_off(ss_off), .ss_wdata(ssbus_share.data[31:0]), .ss_q(c1_ss_q), .ss_ready(c1_ss_rdy),
         .ddr(ddr_share1)
     );
@@ -569,7 +569,7 @@ module igs027a #(
     assign m68k_share_ready = c0_m68k_rdy & c1_m68k_rdy;
 
     // savestate read result + readiness
-    wire [31:0] ss_share_q   = ss_chip ? c1_ss_q : c0_ss_q;
+    wire [31:0] ss_share_q   = ss_chip ? (arm_type3 ? c1_ss_q : 32'd0) : c0_ss_q;
     wire        ss_share_rdy = c0_ss_rdy & c1_ss_rdy;
 
     typedef enum logic [1:0] { SH_IDLE, SH_RD, SH_WR, SH_WAIT } sh_t;

@@ -181,6 +181,7 @@ wire        savestate_start, savestate_load;
 wire        savestate_start_ack, savestate_start_busy, savestate_start_ok, savestate_start_err;
 wire        savestate_load_ack, savestate_load_busy, savestate_load_ok, savestate_load_err;
 wire        osnotify_inmenu;
+wire [31:0] ss_size;         // savestate blob size, fixed (pgm_savestate)
 wire        target_dataslot_ack, target_dataslot_done;  wire [2:0] target_dataslot_err;
 wire [31:0] target_buffer_param_struct, target_buffer_resp_struct;
 wire  [9:0] datatable_addr;  wire datatable_wren;  wire [31:0] datatable_data, datatable_q;
@@ -199,7 +200,8 @@ core_bridge_cmd icb (
     .dataslot_update ( dataslot_update ), .dataslot_update_id ( dataslot_update_id ), .dataslot_update_size ( dataslot_update_size ),
     .dataslot_allcomplete ( dataslot_allcomplete ),
     .rtc_epoch_seconds ( rtc_epoch_seconds ), .rtc_date_bcd ( rtc_date_bcd ), .rtc_time_bcd ( rtc_time_bcd ), .rtc_valid ( rtc_valid ),
-    .savestate_supported ( 1'b0 ), .savestate_addr ( 32'd0 ), .savestate_size ( 32'd0 ), .savestate_maxloadsize ( 32'd0 ),
+    .savestate_supported ( 1'b1 ), .savestate_addr ( 32'h4000_0000 ), .savestate_size ( ss_size ),
+    .savestate_maxloadsize ( ss_size ),   // fixed blob size (pgm_savestate)
     .savestate_start ( savestate_start ), .savestate_start_ack ( savestate_start_ack ), .savestate_start_busy ( savestate_start_busy ),
     .savestate_start_ok ( savestate_start_ok ), .savestate_start_err ( savestate_start_err ),
     .savestate_load ( savestate_load ), .savestate_load_ack ( savestate_load_ack ), .savestate_load_busy ( savestate_load_busy ),
@@ -215,12 +217,13 @@ core_bridge_cmd icb (
     .datatable_data ( 32'd0 ), .datatable_q ( datatable_q )
 );
 
-wire        nv_bridge_hit;
-wire [31:0] nv_bridge_rd_data;
+wire        nv_bridge_hit, ss_bridge_hit;
+wire [31:0] nv_bridge_rd_data, ss_bridge_rd_data;
 // APF takes a read's data at its next read: remember which source answered.
-reg nv_bridge_sel = 0;
-always @(posedge clk_74a) if (bridge_rd) nv_bridge_sel <= nv_bridge_hit;
-always @* bridge_rd_data = nv_bridge_sel ? nv_bridge_rd_data : cmd_bridge_rd_data;
+reg [1:0] bridge_sel = 0;   // 0 command bridge, 1 NVRAM, 2 savestate
+always @(posedge clk_74a) if (bridge_rd) bridge_sel <= nv_bridge_hit ? 2'd1 : ss_bridge_hit ? 2'd2 : 2'd0;
+always @* bridge_rd_data = bridge_sel == 2'd1 ? nv_bridge_rd_data :
+                           bridge_sel == 2'd2 ? ss_bridge_rd_data : cmd_bridge_rd_data;
 wire rom_load_busy = !stream_loaded;
 wire rom_data_wait;
 wire rom_data_strobe;
@@ -407,9 +410,31 @@ pgm_pocket_sdram sdram
     .ch5_req(sdr_ch5_req),
     .ch5_ack(sdr_ch5_ack)
 );
-ddr_if ddr_host(), ddr_romload_loader(), ddr_f2();
-ddr_mux protect_bus(.clk(clk_sys), .x(ddr_host), .a(ddr_f2), .b(ddr_romload_loader));
+// CRAM0 also holds the savestate blob (SS_DDR_BASE = 0x3CE00000, free space).
+// The PGM's savestate engine reaches it through ddr_f2 like its caches; the
+// APF bridge side (pgm_savestate) shares the ROM loader's port, which is idle
+// once the game is loaded.
+ddr_if ddr_host(), ddr_romload_loader(), ddr_f2(), ddr_load_or_ss(), ss_mem_bridge();
+ddr_mux load_or_ss(.clk(clk_sys), .x(ddr_load_or_ss), .a(ddr_romload_loader), .b(ss_mem_bridge));
+ddr_mux protect_bus(.clk(clk_sys), .x(ddr_host), .a(ddr_f2), .b(ddr_load_or_ss));
 pgm_pocket_ddr protect_memory(.clk(clk_sys), .reset(!pll_locked), .bus(ddr_host), .*);
+// Game ID for Memories: a rotate-and-XOR of every byte of the game's ROM
+// stream (different games and ROM versions give different IDs).
+reg [31:0] rom_id = 0;
+always @(posedge clk_sys)
+    if (!pll_locked) rom_id <= 0;
+    else if (rom_data_strobe) rom_id <= {rom_id[30:0], rom_id[31]} ^ {24'd0, rom_data};
+wire       ss_do_save, ss_do_restore;
+wire [3:0] ss_state;
+pgm_savestate savestate(
+    .bridge_clk(clk_74a), .bridge_wr, .bridge_rd, .bridge_addr, .bridge_wr_data,
+    .bridge_hit(ss_bridge_hit), .bridge_rd_data(ss_bridge_rd_data),
+    .savestate_start, .savestate_start_ack, .savestate_start_busy, .savestate_start_ok, .savestate_start_err,
+    .savestate_load, .savestate_load_ack, .savestate_load_busy, .savestate_load_ok, .savestate_load_err,
+    .savestate_size(ss_size),
+    .sys_clk(clk_sys), .sys_reset(!pll_locked), .pgm_running(!reset), .game_id(rom_id),
+    .ss_do_save, .ss_do_restore, .ss_state, .mem(ss_mem_bridge)
+);
 rom_loader rom_loader(
     .sys_clk(clk_sys),
 
@@ -475,62 +500,6 @@ generate for (p=0;p<4;p=p+1) begin : controls
     coin_pulse coin_stretch(.clk(clk_sys), .vblank(core_vb), .button(key[14]), .pulse(coin[p]));
 end
 endgenerate
-// The first region in the Demon Front slot file is the 68000 BIOS. Its
-// payload begins at file offset 11, after the configuration and region header.
-reg [19:0] diag_file_position = 20'b1;
-reg [63:0] diag_file_bytes = 0, diag_write_words = 0;
-reg [3:0] diag_write_seen = 0;
-reg diag_last_rom_req = 0;
-always @(posedge clk_sys) begin
-    if (!pll_locked) begin
-        diag_file_position <= 20'b1;
-        diag_write_seen <= 0;
-        diag_last_rom_req <= 0;
-    end else begin
-        if (rom_data_strobe && !diag_file_position[19]) begin
-            diag_file_position <= {diag_file_position[18:0],1'b0};
-            diag_file_bytes <= {diag_file_bytes[55:0],rom_data};
-        end
-        diag_last_rom_req <= sdr_rom_req;
-        if (rom_load_busy && sdr_rom_req != diag_last_rom_req && !sdr_rom_rw &&
-            sdr_rom_addr[26:3] == 0 && !sdr_rom_addr[0] && sdr_rom_be == 2'b11) begin
-            case (sdr_rom_addr[2:1])
-                2'd0: begin diag_write_words[63:48] <= sdr_rom_din; diag_write_seen[0] <= 1; end
-                2'd1: begin diag_write_words[47:32] <= sdr_rom_din; diag_write_seen[1] <= 1; end
-                2'd2: begin diag_write_words[31:16] <= sdr_rom_din; diag_write_seen[2] <= 1; end
-                2'd3: begin diag_write_words[15:0]  <= sdr_rom_din; diag_write_seen[3] <= 1; end
-            endcase
-        end
-    end
-end
-// BIOS slot bytes are little-endian within each 16-bit SDRAM word.
-wire [63:0] diag_file_words;
-assign diag_file_words = {
-    diag_file_bytes[55:48], diag_file_bytes[63:56],
-    diag_file_bytes[39:32], diag_file_bytes[47:40],
-    diag_file_bytes[23:16], diag_file_bytes[31:24],
-    diag_file_bytes[7:0],   diag_file_bytes[15:8]};
-wire diag_fetch_seen;
-wire [23:0] diag_fetch_addr;
-reg diag_vector_pending, diag_vector_seen;
-reg [63:0] diag_vector_line;
-// Sample on the same acknowledged clock edge used by the 68000 ROM cache.
-always @(posedge clk_sys) begin
-    if (reset) begin
-        diag_vector_seen <= 0;
-        diag_vector_pending <= 0;
-        diag_vector_line <= 0;
-    end else if (!diag_vector_seen && !rom_load_busy) begin
-        if (sdr_cpu_req != sdr_cpu_ack && sdr_cpu_addr == (cart_prog_base == 0 ? CART_PROG_ROM_SDR_BASE[26:0] : 27'd0))
-            diag_vector_pending <= 1;
-        if (diag_vector_pending && sdr_cpu_req == sdr_cpu_ack) begin
-            diag_vector_seen <= 1;
-            diag_vector_pending <= 0;
-            diag_vector_line <= sdr_cpu_dout;
-        end
-    end
-end
-
 // Work RAM as the APF nonvolatile slot 2 (bridge 0x20000000, 128 KiB).
 wire        nv_req, nv_we, nv_ack;
 wire [14:0] nv_addr;
@@ -555,15 +524,43 @@ always @(posedge clk_sys) inmenu_sync <= {inmenu_sync[0], osnotify_inmenu};
 wire menu_pause = inmenu_sync[1] && settings[5];
 
 // Pause button: L on player 1's controller toggles the same pause. It clears
-// whenever the PGM is reset (a new game, Reset Game).
+// whenever the PGM is reset (a new game, Reset Game) or a Memory is loaded:
+// a paused 68000 can't run the restore's register reload or rebuild the
+// sprite list, so a load while paused showed a garbled frame until unpaused.
+// L is ignored while the Pocket menu is open (the core still sees the pad).
+// After a Memory is restored, let the game run until two vblanks have passed
+// even if a pause is on (the menu is open during a load): the 68000 has to
+// reload its registers and the IGS023 rebuild the sprite list from the loaded
+// RAM. Paused straight away, the screen showed loaded backgrounds with the
+// old sprites for a frame. The game moves on by at most two frames.
+reg restoring = 0, post_load = 0, vb_prev = 0, post_vb = 0;
+always @(posedge clk_sys) begin
+    vb_prev <= core_vb;
+    if (reset) begin
+        restoring <= 0;
+        post_load <= 0;
+    end else if (ss_do_restore) begin
+        restoring <= 1;          // held until the PGM's savestate logic starts
+    end else if (restoring) begin
+        if (ss_state == 0) begin // restore finished
+            restoring <= 0;
+            post_load <= 1;
+            post_vb <= 0;
+        end
+    end else if (post_load && core_vb && !vb_prev) begin
+        post_vb <= 1;
+        if (post_vb) post_load <= 0;
+    end
+end
+
 reg l_prev = 0, button_pause = 0;
 always @(posedge clk_sys) begin
     l_prev <= trig_l[0];
-    if (reset) button_pause <= 0;
-    else if (trig_l[0] && !l_prev) button_pause <= !button_pause;
+    if (reset || ss_do_restore) button_pause <= 0;
+    else if (trig_l[0] && !l_prev && !inmenu_sync[1]) button_pause <= !button_pause;
 end
 
-PGM #(.ENABLE_SAVESTATES(1'b0)) pgm_inst(
+PGM #(.ENABLE_SAVESTATES(1'b1)) pgm_inst(
     .sram_power_reset(!pll_locked), .workram_ready,
     .workram_clear_req(nv_clear_req), .workram_clear_from(nv_clear_from),
     .nv_req, .nv_we, .nv_addr, .nv_wdata, .nv_ack, .nv_rdata,
@@ -573,7 +570,7 @@ PGM #(.ENABLE_SAVESTATES(1'b0)) pgm_inst(
     .clk_arm25(clk_arm25),
     .reset(reset),
 
-    .pause(menu_pause || button_pause),
+    .pause((menu_pause || button_pause) && !post_load),
 
     .nvram_wr(1'b0),
     .nvram_addr(17'd0),
@@ -605,7 +602,7 @@ PGM #(.ENABLE_SAVESTATES(1'b0)) pgm_inst(
 
     .audio_out(pcm),
 
-    .diag_fetch_seen, .diag_fetch_addr,
+    .diag_fetch_seen(), .diag_fetch_addr(),
     .sdr_cpu_addr(sdr_cpu_addr),
     .sdr_cpu_q(sdr_cpu_dout),
     .sdr_cpu_req(sdr_cpu_req),
@@ -639,9 +636,9 @@ PGM #(.ENABLE_SAVESTATES(1'b0)) pgm_inst(
     .ddr(ddr_f2),
 
     .ss_index(2'b0),
-    .ss_do_save(1'b0),
-    .ss_do_restore(1'b0),
-    .ss_state_out(),
+    .ss_do_save(ss_do_save),
+    .ss_do_restore(ss_do_restore),
+    .ss_state_out(ss_state),
 
     .mister_rtc(game_rtc),
 
@@ -653,24 +650,22 @@ PGM #(.ENABLE_SAVESTATES(1'b0)) pgm_inst(
 );
 wire [23:0] game_rgb;
 wire game_de, game_hs, game_vs;
-pgm_av av(.video_rgb(game_rgb), .video_de(game_de), .video_hs(game_hs), .video_vs(game_vs), .*);
-reg saw_cpu_read = 0, saw_color = 0;
+// While a Memory loads, the IGS023 shows VRAM and palette as they are being
+// rewritten, then a frame or two while the game rebuilds its sprites: show
+// black until the loaded frame is ready. Mute while paused (the sound chip
+// is stopped mid-sample) and while a Memory is saved or loaded.
+wire av_blank = ss_do_restore || restoring || post_load;
+wire av_mute = av_blank || ss_state != 0 || ((menu_pause || button_pause) && !post_load);
+pgm_av av(.video_rgb(game_rgb), .video_de(game_de), .video_hs(game_hs), .video_vs(game_vs),
+          .blank(av_blank), .mute(av_mute), .*);
+reg saw_color = 0;
 always @(posedge clk_sys) begin
-    if (reset) begin
-        saw_cpu_read <= 0;
-        saw_color <= 0;
-    end else begin
-        if (sdr_cpu_req != sdr_cpu_ack) saw_cpu_read <= 1;
-        if (core_ce_pix && !core_hb && !core_vb && |{core_r,core_g,core_b}) saw_color <= 1;
-    end
+    if (reset) saw_color <= 0;
+    else if (core_ce_pix && !core_hb && !core_vb && |{core_r,core_g,core_b}) saw_color <= 1;
 end
+// Loading screen (progress bar) until the game draws something.
 pgm_boot_video boot_video(
-    .diag_file_seen(diag_file_position[19]), .diag_file_words,
-    .diag_write_valid(&diag_write_seen), .diag_write_words,
-    .clk_sys, .diag_vector_seen, .diag_vector_line, .diag_fetch_seen, .diag_fetch_addr,
-    .clk_vid, .show(reset || !saw_color || cont1_key[9]), .read_error,
-    .status({saw_color, saw_cpu_read, !reset, supported_type1,
-             stream_loaded, file_offset != 0, dataslot_allcomplete, workram_ready, init_done, pll_locked}),
+    .clk_vid, .show(reset || !saw_color), .read_error,
     .progress(stream_loaded ? 8'hff : file_offset[25:18]), .game_rgb, .game_de, .game_hs, .game_vs,
     .video_rgb, .video_de, .video_hs, .video_vs);
 endmodule

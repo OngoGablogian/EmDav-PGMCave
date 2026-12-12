@@ -180,6 +180,7 @@ always @(posedge clk) begin
     reg [ 1:0] ch3_be_1;
 
     reg        doRefresh_1;
+    reg        refresh_due;   // refresh_count > cycles_per_refresh, one clock late
 
     ch1_req_1 <= ch1_req;
     ch2_req_1 <= ch2_req;
@@ -192,6 +193,10 @@ always @(posedge clk) begin
     ch3_din_1  <= ch3_din;
     ch3_be_1   <= ch3_be;
 
+    // ch1/ch2/ch4/ch5 (50 MHz video and sound fetches) are mapped straight
+    // into the command when they are served: a request seen at one edge is
+    // served at the next at the earliest, and its address is held until ack,
+    // so the address has two 100 MHz periods (multicycle in core_constraints).
     ch1_addr_1 <= physical_word(ch1_addr);
     ch2_addr_1 <= physical_word(ch2_addr);
     ch4_addr_1 <= physical_word(ch4_addr);
@@ -206,6 +211,10 @@ always @(posedge clk) begin
     if (ch5_req != ch5_req_1) ch5_rq <= 1;
 
     refresh_count <= refresh_count+1'b1;
+    // Registered so the 16-bit compare isn't in front of the whole IDLE
+    // priority mux (the SDRAM address registers). A refresh starts at most
+    // one clock later; IDLE is never re-entered within a clock of one.
+    refresh_due <= refresh_count > cycles_per_refresh;
 
     data_ready_delay1 <= data_ready_delay1>>1;
     data_ready_delay2 <= data_ready_delay2>>1;
@@ -322,7 +331,7 @@ always @(posedge clk) begin
         STATE_REFRESH_WAIT: state <= STATE_IDLE_5;
 
         STATE_IDLE: begin
-            if (refresh_count > cycles_per_refresh) begin // emergency refresh, mainly for downloading rom/paused core
+            if (refresh_due) begin // emergency refresh, mainly for downloading rom/paused core
                 state         <= STATE_RFSH;
                 command       <= CMD_AUTO_REFRESH;
                 refresh_count <= refresh_count - cycles_per_refresh + 1'd1;
@@ -352,7 +361,7 @@ always @(posedge clk) begin
                 state      <= STATE_WAIT;
             end
             else if(ch2_rq) begin
-                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, ch2_addr_1[25:1]};
+                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, physical_word(ch2_addr)};
 
                 saved_wr   <= 0;
                 ch         <= 1;
@@ -361,7 +370,7 @@ always @(posedge clk) begin
                 state      <= STATE_WAIT;
             end
             else if(ch1_rq) begin
-                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, ch1_addr_1[25:1]};
+                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, physical_word(ch1_addr)};
 
                 saved_wr   <= 0;
                 ch         <= 0;
@@ -370,7 +379,7 @@ always @(posedge clk) begin
                 state      <= STATE_WAIT;
             end
             else if(ch4_rq) begin
-                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, ch4_addr_1[25:1]};
+                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, physical_word(ch4_addr)};
 
                 saved_wr   <= 0;
                 ch         <= 3;
@@ -379,7 +388,7 @@ always @(posedge clk) begin
                 state      <= STATE_WAIT;
             end
             else if(ch5_rq) begin
-                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, ch5_addr_1[25:1]};
+                {cas_addr[12:9],SDRAM_BA,SDRAM_A,cas_addr[8:0]} <= {2'b00, 1'b1, physical_word(ch5_addr)};
 
                 saved_wr   <= 0;
                 ch         <= 4;
