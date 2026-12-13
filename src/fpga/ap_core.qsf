@@ -752,6 +752,21 @@ set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to bridge_spimiso
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to bridge_spimosi
 # Z80 savestate access in vendor/pgm/rtl/tv80_auto_ss.sv (see pgm_sources.qip).
 set_global_assignment -name VERILOG_MACRO "USE_AUTO_SS=1"
+
+# CRAM0 (protection ARM memory) outputs come straight from registers in the
+# I/O cells, so their timing to the pins doesn't depend on placement
+# (pgm_pocket_ddr.sv, pgm_memory.sdc).
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to cram0_a[*]
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to cram0_dq[*]
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to cram0_adv_n
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to cram0_cre
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to cram0_ce0_n
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to cram0_ce1_n
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to cram0_oe_n
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to cram0_we_n
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to cram0_ub_n
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to cram0_lb_n
+set_instance_assignment -name FAST_OUTPUT_ENABLE_REGISTER ON -to cram0_dq[*]
 set_global_assignment -name QIP_FILE core/pgm_sources.qip
 set_global_assignment -name SYSTEMVERILOG_FILE core/pgm_slot_stream.sv
 set_global_assignment -name SYSTEMVERILOG_FILE core/pgm_pocket_sdram.sv
