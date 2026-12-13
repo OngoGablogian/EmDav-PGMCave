@@ -273,7 +273,9 @@ always @(posedge clk_sys) apf_run <= {apf_run[0], reset_n};
 //                 music off, voice off, free play)
 //   F0000040      pause while the Pocket menu is open (1 = on, the default)
 //   F0000050      reset game (action; any write)
+//   F0000060      screen rotation: scaler slot 0-3 in video.json (0 = default)
 reg [3:0] slot_dip = 4'h0;
+reg [1:0] slot_rotation = 2'd0;
 reg       slot_menu_pause = 1'b1;
 reg       slot_reset_toggle = 1'b0;
 always @(posedge clk_74a)
@@ -285,6 +287,7 @@ always @(posedge clk_74a)
             32'hF000003C: slot_dip[3] <= bridge_wr_data[0];
             32'hF0000040: slot_menu_pause <= bridge_wr_data[0];
             32'hF0000050: slot_reset_toggle <= ~slot_reset_toggle;
+            32'hF0000060: slot_rotation <= bridge_wr_data[1:0];
             default: ;
         endcase
 // Quasi-static settings: a two-stage synchronizer is enough, as for the region.
@@ -665,7 +668,7 @@ always @(posedge clk_sys) begin
 end
 // Loading screen (progress bar) until the game draws something.
 pgm_boot_video boot_video(
-    .clk_vid, .show(reset || !saw_color), .read_error,
+    .clk_vid, .show(reset || !saw_color), .read_error, .scaler_slot(slot_rotation),
     .progress(stream_loaded ? 8'hff : file_offset[25:18]), .game_rgb, .game_de, .game_hs, .game_vs,
     .video_rgb, .video_de, .video_hs, .video_vs);
 endmodule

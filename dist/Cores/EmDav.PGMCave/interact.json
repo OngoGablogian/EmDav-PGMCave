@@ -27,6 +27,34 @@
         "value_off": 0
       },
       {
+        "name": "Screen Rotation (CCW)",
+        "id": 3,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "writeonly": true,
+        "address": "0xF0000060",
+        "defaultval": 0,
+        "options": [
+          {
+            "value": 0,
+            "name": "0° (Default)"
+          },
+          {
+            "value": 3,
+            "name": "90°"
+          },
+          {
+            "value": 1,
+            "name": "180°"
+          },
+          {
+            "value": 2,
+            "name": "270°"
+          }
+        ]
+      },
+      {
         "name": "Reset Game",
         "id": 20,
         "type": "action",

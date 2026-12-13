@@ -13,11 +13,13 @@ Changes from EmDav's release:
 - **All PGM CAVE games and their variations are supported**: Games are named after the MAME titles and include starting NVRAM saves.
 - **Test mode and reset**: Available in the core menu, which gives access to each game's test menu (autofire, difficulty, continues, and so on) and to reset the current game.
 - **NVRAM saving**: Allows test-menu settings and high scores to be saved. This also lets DoDonPachi Dai-Ou-Jou Black Label (and its variations) boot, and keep booting after their settings are changed.
-- **Pause in Menu**: gameplay pauses while the Pocket menu is open (can be turned off).
+- **Pause in Menu**: Gameplay pauses while the Pocket menu is open (can be turned off).
 - **Pause button**: **L** pauses and resumes the game (can be remapped in the core menu).
+- **Screen Rotation**: Includes a core menu setting to rotate the screen 90°, 180°, or 270° counter-clockwise.
 - **Loading another game from the core menu**: This now works (it used to hang on the loading screen).
 - **Memories (save states)**: Built on the MiSTer core's save-state engine.
 - **Sleep and Wake Supported**: Quick press the power button during gameplay to put the Pocket to sleep. When woken up, the game is reloaded and the state is restored.
+- **Updated ROM Builder Script**: A new cross-platform Python script for building your IGS PGM ROMs. It supports every game, so it can be used with EmDav's other PGM cores.
 
 ## Installing
 
@@ -38,18 +40,19 @@ python3 tools/rom_builder/pack_pgm.py <folder with your MAME ZIPs> <your SD card
 
 It builds every PGM game it finds in your ZIPs, for all of EmDav's PGM cores; the CAVE core uses only the DoDonPachi DOJ, Ketsui and Espgaluda entries. `tools/Pack-PgmSets.ps1` is EmDav's original packer.
 
-## Pocket menu options
+## Pocket Menu Options
 
 | Option | What it does |
 | --- | --- |
 | Load Arcade Game | Loads a new game |
 | Test Mode (DIP) | PGM DIP 1. Enabling this setting boots into the board's test menu, where the CAVE games keep their settings. Turn it off and exit or reset again to play. |
 | Pause in Menu | On by default: the game pauses while the Pocket menu is open. Turn it off to keep the game running behind the menu. |
+| Screen Rotation (CCW) | Rotates the picture counter-clockwise by **90°**, **180°**, or **270°** (default is **0°**). Great for playing docked on a rotated display. |
 | Reset Game | Resets the PGM without reloading the ROM. With **Pause in Menu** on, the game starts again once the menu is closed. |
 
-The Pocket remembers the Test Mode and Pause in Menu settings. The core also accepts PGM DIPs 2–4 (Music, Voice, Free Play) at `0xF0000034`–`0xF000003C`. They aren't in the menu because these games ignore them and keep those settings in their own test menu.
+The Pocket remembers the Test Mode, Pause in Menu and Screen Rotation settings. The core also accepts PGM DIPs 2–4 (Music, Voice, Free Play) at `0xF0000034`–`0xF000003C`. They aren't in the menu because these games ignore them and keep those settings in their own test menu.
 
-## NVRAM saving
+## NVRAM Saving
 
 The PGM's 128 KiB work RAM is battery-backed on the real board, and the CAVE games keep their test-menu settings and high scores there. The core treats it as a nonvolatile data slot (slot 2, bridge address `0x20000000`). The Pocket loads it when a game starts and writes it back when you quit the core or power off. (Sleep is enabled since Memories need it; see below.)
 
@@ -60,14 +63,14 @@ The PGM's 128 KiB work RAM is battery-backed on the real board, and the CAVE gam
 - **How saving works:** the Pocket saves when the core is being left. Its first read of the slot holds the PGM in reset, which stops the 68000 and sprite DMA so work RAM can be streamed out unchanged. The Pocket buffers bridge reads: the word it stores for a read is the data the core shows at its next read, so `pgm_nvram.sv` latches each word on `bridge_rd` and holds it until then (as `core_bridge_cmd.v` does). Reads come back to back (about 500 ns per word), too fast to reach the SRAM, so they are answered from block RAM: the first KiB from a copy kept current by snooping every 68000 write to it (loading writes through to it too), and the rest from a 256-word ring that streams work RAM about 200 ns per word ahead of the Pocket and never overwrites a word the Pocket has not read yet. Every read of word 0 restarts the ring. The Pocket can pause mid-save while it writes the SD card, so the game stays stopped until reads have been idle for about 2 s. The core never touches work RAM while a game is running.
 - **Boot:** the core reports "boot done" as soon as its clocks and SDRAM are up, as in EmDav's release. The work RAM is cleared afterwards, once the Pocket has loaded the save, and only the part the save didn't fill. (Waiting for the clear before "boot done" sometimes made the Pocket give up with `Error in framework RS: Host commands ignored`.)
 
-## Clock and pause
+## Clock and Pause
 
 - **Clock:** the PGM's V3021 clock starts from the Pocket's time, which the Pocket sends once at boot, and then runs on its own. The game waits for that time (up to ~3 s).
 - **Pause:** with **Pause in Menu** on, opening the Pocket menu stops the 68000, protection ARM, Z80, sound and clock chip at the next frame boundary (the pause MiSTer uses for its OSD), and the game carries on from the same frame when the menu closes.
 - **Pause button:** **L** on player 1's controller toggles the same pause (it's ignored while the Pocket menu is open). A reset (a new game, **Reset Game**) or loading a Memory clears it, so the game carries on from the loaded state once the menu closes. After a load the game runs for up to two frames even behind the menu, so the 68000 can reload its registers and the sprite list is rebuilt before the picture is held. The picture is black until then, rather than showing video and palette RAM as they are rewritten.
 - **Sound while paused:** the sound is muted while the game is paused (menu or **L**) and while a Memory is saved or loaded; the stopped sound chip otherwise left a faint static.
 
-## Memories (save states)
+## Memories (Save States)
 
 The Pocket's **Memories** save and load the whole machine with the MiSTer core's save-state logic, which this core now builds in. The Pocket only offers Memories to cores that set `sleep_supported` in `core.json` (sleep uses the same save states), so sleep is enabled too.
 
@@ -82,7 +85,7 @@ The Pocket's **Memories** save and load the whole machine with the MiSTer core's
 - **Z80:** the Z80 is the MiSTer core's `tv80_auto_ss.sv` (the tv80 with generated savestate access, built with `USE_AUTO_SS`), as on MiSTer; the plain tv80 has no way to save its registers.
 - **Files:** `pgm_savestate.sv` (bridge side, CRAM0 copy, Pocket commands), `pgm_work_sram.sv` (work RAM port), `vendor/pgm/rtl/PGM.sv`, `igs027a.sv` and `system_consts.sv` (save logic trimmed to the CAVE hardware), `vendor/pgm/rtl/tv80_auto_ss.sv` (Z80).
 
-## Loading games
+## Loading Games
 
 The core asks the Pocket for the game's `.rom` itself (a deferred data slot), streaming it in 16 KiB blocks while the loading screen shows its progress. Before it can, it tells the Pocket "Ready to Run". On a normal launch the Pocket answers that once it has loaded the game's other files. When a game is picked from the core's own menu, the Pocket starts the core running without ever answering it, and the core used to wait for that answer forever, so the ROM was never requested. The core now stops waiting once the Pocket has started it running (after about 0.1 s), and the ROM loads as usual.
 

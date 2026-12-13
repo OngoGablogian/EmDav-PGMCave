@@ -27,11 +27,22 @@ quartus_sh --version | head -n 3
 
 # Fitter seeds to try, in order. The device is ~95% full, so a fit can miss
 # timing by a few hundredths of a nanosecond on whichever path it happened to
-# place worst; another seed places differently. Seed 1 is Quartus's default,
-# so a build that passes first time is the same as before.
-FIT_SEEDS="${FIT_SEEDS:-1 2 3}"
-
+# place worst; another seed places differently. The fit is deterministic, so
+# the seed that met timing last time (saved in .fit-seed, which the workflow
+# keeps in the Actions cache) is tried first: after a small change it usually
+# passes again, which saves a whole fit. Then the rest of 1 2 3 in order.
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SEED_FILE="$ROOT/.fit-seed"
+if [ -z "${FIT_SEEDS:-}" ]; then
+    FIT_SEEDS="1 2 3"
+    last=$(tr -dc '0-9' < "$SEED_FILE" 2>/dev/null || true)
+    if [ -n "$last" ]; then
+        FIT_SEEDS="$last"
+        for seed in 1 2 3; do [ "$seed" = "$last" ] || FIT_SEEDS="$FIT_SEEDS $seed"; done
+        echo "Last passing fitter seed: $last (trying seeds in order: $FIT_SEEDS)"
+    fi
+fi
+
 cd "$ROOT/src/fpga"
 echo "::group::quartus_map"
 quartus_map ap_core
@@ -69,6 +80,7 @@ if [ -z "$met" ]; then
     exit 1
 fi
 echo "::notice::Timing met with fitter seed $met"
+echo "$met" > "$SEED_FILE"
 
 echo "::group::quartus_asm"
 quartus_asm ap_core

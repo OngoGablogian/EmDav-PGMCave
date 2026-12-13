@@ -8,3 +8,5 @@ dist/Cores/*/bitstream.rbf_r
 *.rom
 dist/Assets/igspgm/common/
 pack-results.json
+# Last fitter seed that met timing (CI build, cached between runs)
+.fit-seed
