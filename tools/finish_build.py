@@ -2,7 +2,10 @@
 """Cross-platform port of the checks at the end of Build.ps1 and of
 tools/Assert-PocketTiming.ps1: confirm the fit and assembly succeeded, confirm
 all four timing corners were measured after the fit with no negative slack,
-then bit-reverse ap_core.rbf into the Cave core folder as bitstream.rbf_r."""
+then bit-reverse ap_core.rbf into the core folder under the name core.json
+gives that source folder's bitstream:
+    python3 tools/finish_build.py cave       -> pgmcave.rbf_r
+    python3 tools/finish_build.py beestorm   -> beestorm.rbf_r"""
 
 import hashlib
 import os
@@ -10,8 +13,13 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REPORTS = os.path.join(ROOT, "src", "fpga", "output_files")
-CORES = ("EmDav.PGMCave",)   # the same bitstream also runs Type 1 games, but only Cave is shipped
+# Source folder -> bitstream file name (both listed in core.json).
+BITSTREAMS = {"cave": "pgmcave.rbf_r", "beestorm": "beestorm.rbf_r"}
+CORE_DIR = os.path.join(ROOT, "dist", "Cores", "Ongo.PGMCave")
+SOURCE = sys.argv[1] if len(sys.argv) == 2 else None
+if SOURCE not in BITSTREAMS:
+    sys.exit("usage: finish_build.py " + "|".join(BITSTREAMS))
+REPORTS = os.path.join(ROOT, SOURCE, "src", "fpga", "output_files")
 HEADER = "model\ttemperature_c\tvoltage_mv\tcheck\tclock\tslack_ns\tendpoint_tns_ns"
 KINDS = {"setup", "hold", "recovery", "removal", "mpw"}
 
@@ -74,11 +82,10 @@ def main():
         fail("Quartus produced an empty bitstream")
     table = bytes(int("{:08b}".format(i)[::-1], 2) for i in range(256))
     reversed_data = data.translate(table)
-    for core in CORES:
-        out = os.path.join(ROOT, "dist", "Cores", core, "bitstream.rbf_r")
-        with open(out, "wb") as fh:
-            fh.write(reversed_data)
-    print("bitstream.rbf_r sha256:", hashlib.sha256(reversed_data).hexdigest())
+    name = BITSTREAMS[SOURCE]
+    with open(os.path.join(CORE_DIR, name), "wb") as fh:
+        fh.write(reversed_data)
+    print(name, "sha256:", hashlib.sha256(reversed_data).hexdigest())
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-name: Build Pocket bitstream (PGM Cave)
+name: Build Pocket core (PGM Cave + Bee Storm)
 
 on:
   push:
@@ -23,14 +23,19 @@ env:
   QUARTUS_HOME: /home/runner/intelFPGA_lite   # mounted at /opt/intelFPGA_lite in the container
 
 jobs:
-  build:
+  # Checked before the builds, so a wrong tag fails in seconds, not after compiling.
+  tag:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    outputs:
+      valid: ${{ steps.release.outputs.valid }}
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v6
 
       - name: Check release tag
-        if: github.ref_type == 'tag'
         id: release
         run: |
           shopt -s extglob
@@ -48,7 +53,7 @@ jobs:
               echo "valid=false" >> "$GITHUB_OUTPUT"
               exit 0 ;;
           esac
-          core_version=$(python3 -c 'import json; print(json.load(open("dist/Cores/EmDav.PGMCave/core.json"))["core"]["metadata"]["version"])')
+          core_version=$(python3 -c 'import json; print(json.load(open("dist/Cores/Ongo.PGMCave/core.json"))["core"]["metadata"]["version"])')
           if [ "${version%%-*}" != "$core_version" ]; then
             echo "::error::Tag '$tag' does not match the version in core.json ($core_version). Update core.json, or tag v$core_version."
             exit 1
@@ -59,6 +64,26 @@ jobs:
             echo "version=$version"
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
+
+  # One job per bitstream, in parallel. Both go into the same core folder
+  # (dist/Cores/Ongo.PGMCave, listed in core.json); each game's menu entry
+  # picks its bitstream with core_select.
+  build:
+    needs: tag
+    if: ${{ !failure() && !cancelled() }}   # also runs when the tag job is skipped (branch pushes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - core: cave
+            bitstream: pgmcave.rbf_r
+          - core: beestorm
+            bitstream: beestorm.rbf_r
+    name: build (${{ matrix.core }})
+    steps:
+      - uses: actions/checkout@v6
 
       - name: Restore Quartus Lite 23.1 (Cyclone V only)
         id: quartus-cache
@@ -109,61 +134,107 @@ jobs:
           test -x "$QUARTUS_HOME/23.1std/quartus/bin/quartus_map" || { echo "::error::Quartus did not install"; exit 1; }
           du -sh "$QUARTUS_HOME"
 
-      # The seed that last met timing, so ci-build.sh tries it first. Branches
-      # also see the default branch's cache, so a new branch starts from main's.
+      # The seed that last met timing for this bitstream, so ci-build.sh tries
+      # it first. Branches also see the default branch's cache, so a new branch
+      # starts from main's.
       - name: Restore last passing fitter seed
         uses: actions/cache/restore@v5
         with:
-          path: .fit-seed
-          key: fit-seed-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: fit-seed-
+          path: ${{ matrix.core }}/.fit-seed
+          key: fit-seed-${{ matrix.core }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fit-seed-${{ matrix.core }}-
 
       - name: Compile, check timing, export bitstream
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE":/work -v "$QUARTUS_HOME":/opt/intelFPGA_lite -w /work \
-            ubuntu:22.04 bash tools/ci-build.sh
+            ubuntu:22.04 bash tools/ci-build.sh ${{ matrix.core }}
           sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
 
       - name: Save passing fitter seed
         uses: actions/cache/save@v5
         with:
-          path: .fit-seed
-          key: fit-seed-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - name: Package
-        run: |
-          short=$(git rev-parse --short HEAD)
-          echo "PKG=EmDav-PGMCave-${GITHUB_REF_NAME//\//-}-$short" >> "$GITHUB_ENV"
-          cd dist
-          extra=(); [ -d Saves/igspgm/common ] && extra+=(Saves/igspgm/common)
-          zip -qr "../EmDav-PGMCave-${GITHUB_REF_NAME//\//-}-$short.zip" Cores/EmDav.PGMCave Platforms Assets/igspgm/EmDav.PGMCave "${extra[@]}"
+          path: ${{ matrix.core }}/.fit-seed
+          key: fit-seed-${{ matrix.core }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - uses: actions/upload-artifact@v6
         with:
-          name: ${{ env.PKG }}
-          path: |
-            dist/Cores/EmDav.PGMCave/
-            dist/Platforms/
-            dist/Assets/igspgm/EmDav.PGMCave/
-            dist/Saves/igspgm/common/
+          name: bitstream-${{ matrix.core }}
+          path: dist/Cores/Ongo.PGMCave/${{ matrix.bitstream }}
           if-no-files-found: error
 
       - name: Upload Quartus reports
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: quartus-reports
+          name: quartus-reports-${{ matrix.core }}
           path: |
-            src/fpga/output_files/*.summary
-            src/fpga/output_files/*.rpt
-            src/fpga/output_files/*.tsv
+            ${{ matrix.core }}/src/fpga/output_files/*.summary
+            ${{ matrix.core }}/src/fpga/output_files/*.rpt
+            ${{ matrix.core }}/src/fpga/output_files/*.tsv
           if-no-files-found: ignore
 
+  package:
+    needs: [tag, build]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Collect both bitstreams
+        uses: actions/download-artifact@v7
+        with:
+          pattern: bitstream-*
+          path: dist/Cores/Ongo.PGMCave
+          merge-multiple: true
+
+      - name: Package
+        run: |
+          for f in pgmcave.rbf_r beestorm.rbf_r; do
+            test -s "dist/Cores/Ongo.PGMCave/$f" || { echo "::error::Missing $f"; exit 1; }
+          done
+          short=$(git rev-parse --short HEAD)
+          pkg="PGMCave-${GITHUB_REF_NAME//\//-}-$short"
+          echo "PKG=$pkg" >> "$GITHUB_ENV"
+          echo "PKG_SUFFIX=${GITHUB_REF_NAME//\//-}-$short" >> "$GITHUB_ENV"
+          cd dist
+          mkdir -p Assets/igspgmcave/common   # empty, for the user's .rom files
+          extra=(); [ -d Saves/igspgmcave/common ] && extra+=(Saves/igspgmcave/common)
+          zip -qr "../$pkg.zip" Cores/Ongo.PGMCave Platforms Assets/igspgmcave "${extra[@]}"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.PKG }}
+          path: |
+            dist/Cores/Ongo.PGMCave/
+            dist/Platforms/
+            dist/Assets/igspgmcave/Ongo.PGMCave/
+            dist/Saves/igspgmcave/common/
+          if-no-files-found: error
+
+      - name: ROM builder
+        run: |
+          # tools/rom_builder from this commit, in a "PGMCave ROM Builder"
+          # folder. It runs on its own: the size limits it would read from the
+          # core's data.json are built in.
+          mkdir -p rom-builder
+          cp -r tools/rom_builder "rom-builder/PGMCave ROM Builder"
+          find rom-builder -name __pycache__ -prune -exec rm -rf {} +
+          rm -rf "rom-builder/PGMCave ROM Builder/PGM Pocket Output"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: PGMCave-ROM-Builder-${{ env.PKG_SUFFIX }}
+          path: rom-builder/
+          if-no-files-found: error
+
       - name: Prepare release files
-        if: steps.release.outputs.valid == 'true'
+        if: needs.tag.outputs.valid == 'true'
         run: |
           mkdir -p release-files
-          cp "$PKG.zip" "release-files/EmDav-PGMCave-${{ steps.release.outputs.version }}.zip"
+          cp "$PKG.zip" "release-files/PGMCave-${{ needs.tag.outputs.version }}.zip"
+          # The ROM builder as its own download (folder made in "ROM builder" above).
+          # GitHub turns spaces in asset names into dots, so the zip uses dashes.
+          (cd rom-builder && zip -qr "../release-files/PGMCave-ROM-Builder-${{ needs.tag.outputs.version }}.zip" "PGMCave ROM Builder")
           # Appended below any description written on the release, after a
           # blank line, so these two sections always end the description.
           {
@@ -174,18 +245,18 @@ jobs:
             done
             echo
             echo "### Installing"
-            echo "See the [Installing]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#installing) section of the README for info on how to copy the core to your SD card and build the games from your own MAME ZIPs."
+            echo "See the [Installing]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#installing) section of the README for info on how to copy the core to your SD card and build the games from your own MAME ZIPs with the ROM builder (\`PGMCave-ROM-Builder\` zip below)."
           } > RELEASE_BODY.md
           cat RELEASE_BODY.md
 
       - name: Create release
-        if: steps.release.outputs.valid == 'true'
+        if: needs.tag.outputs.valid == 'true'
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           draft: false
-          prerelease: ${{ steps.release.outputs.prerelease == 'true' }}
-          tag_name: ${{ steps.release.outputs.tag }}
-          name: IGS PGM CAVE ${{ steps.release.outputs.tag }}
+          prerelease: ${{ needs.tag.outputs.prerelease == 'true' }}
+          tag_name: ${{ needs.tag.outputs.tag }}
+          name: IGS PGM CAVE ${{ needs.tag.outputs.tag }}
           body_path: RELEASE_BODY.md
           append_body: true   # keep a description you wrote on the release, add this below it
           files: release-files/*

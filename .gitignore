@@ -1,12 +1,14 @@
-src/fpga/db/
-src/fpga/incremental_db/
-src/fpga/output_files/
-src/fpga/*.qws
-src/fpga/greybox_tmp/
-dist/Cores/*/bitstream.rbf_r
+*/src/fpga/db/
+*/src/fpga/incremental_db/
+*/src/fpga/output_files/
+*/src/fpga/*.qws
+*/src/fpga/greybox_tmp/
+dist/Cores/*/*.rbf_r
 # Packed games and packer output never belong in the repo
 *.rom
-dist/Assets/igspgm/common/
+dist/Assets/igspgmcave/common/
 pack-results.json
 # Last fitter seed that met timing (CI build, cached between runs)
 .fit-seed
+__pycache__/
+PGM Pocket Output/

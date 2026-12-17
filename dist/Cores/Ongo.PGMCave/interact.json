@@ -1,0 +1,116 @@
+{
+  "interact": {
+    "magic": "APF_VER_1",
+    "variables": [
+      {
+        "name": "Test Mode (DIP)",
+        "id": 1,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "writeonly": true,
+        "address": "0xF0000030",
+        "defaultval": 0,
+        "value": 1,
+        "value_off": 0
+      },
+      {
+        "name": "Pause in Menu",
+        "id": 2,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "writeonly": true,
+        "address": "0xF0000040",
+        "defaultval": 1,
+        "value": 1,
+        "value_off": 0
+      },
+      {
+        "name": "Screen Rotation (CCW)",
+        "id": 3,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "writeonly": true,
+        "address": "0xF0000060",
+        "defaultval": 0,
+        "options": [
+          {
+            "value": 0,
+            "name": "0° (Default)"
+          },
+          {
+            "value": 3,
+            "name": "90°"
+          },
+          {
+            "value": 1,
+            "name": "180°"
+          },
+          {
+            "value": 2,
+            "name": "270°"
+          }
+        ]
+      },
+      {
+        "name": "Audio Filter",
+        "id": 4,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "writeonly": true,
+        "address": "0xF0000070",
+        "defaultval": 0,
+        "options": [
+          {
+            "value": 0,
+            "name": "Off"
+          },
+          {
+            "value": 1,
+            "name": "2KHz (1st)"
+          },
+          {
+            "value": 2,
+            "name": "2KHz (2nd)"
+          },
+          {
+            "value": 3,
+            "name": "4KHz (1st)"
+          },
+          {
+            "value": 4,
+            "name": "4KHz (2nd)"
+          },
+          {
+            "value": 5,
+            "name": "6KHz (1st)"
+          },
+          {
+            "value": 6,
+            "name": "6KHz (2nd)"
+          },
+          {
+            "value": 7,
+            "name": "8KHz (1st)"
+          },
+          {
+            "value": 8,
+            "name": "8KHz (2nd)"
+          }
+        ]
+      },
+      {
+        "name": "Reset Game",
+        "id": 20,
+        "type": "action",
+        "enabled": true,
+        "writeonly": true,
+        "address": "0xF0000050",
+        "value": 1
+      }
+    ]
+  }
+}

@@ -1,67 +1,65 @@
 # pack_pgm.py — cross-platform PGM ROM builder
 
-`pack_pgm.py` (version 1.3.4) is a Python port of EmDav's `Pack-PgmSets.ps1` + `pack-pgm.mjs`. It uses only the Python standard library (3.8 or newer), so it runs on Windows, macOS and Linux with no Node.js or PowerShell. It builds games for all of EmDav's PGM cores, not just the CAVE core.
+`pack_pgm.py` (version 2.0.0) builds Analogue Pocket games for the PGMCave core (`Ongo.PGMCave`) and EmDav's IGS PolyGame Master cores from your MAME ZIPs. It uses only the Python standard library (3.8 or newer), so it runs on Windows, macOS and Linux with nothing else to install. With `-c` it builds the games for PGMCave; without it, the games for EmDav's PGM cores.
 
 ## Usage
 
-Give the folder that holds your PGM ZIPs (games, parents and `pgm.zip`), then where to write, usually your SD card.
-
-From the EmDav-PGMCave repo:
+Give the folder that holds your PGM ZIPs (games, parents and `pgm.zip`):
 
 ```
-python3 tools/rom_builder/pack_pgm.py ~/MAME/roms /Volumes/POCKET
+python3 tools/rom_builder/pack_pgm.py ~/MAME/roms -c
 ```
 
-From the standalone builder zip, or from the `rom_builder` folder of EmDav's release zip:
+On Windows, type `py` instead of `python3`. If you leave out the ROM folder, the script asks for it, and you can drag the folder into the terminal window. Sub-folders are searched too, and chips are matched by CRC32, so merged, split and non-merged sets all work.
 
-```
-python3 rom_builder/pack_pgm.py ~/MAME/roms /Volumes/POCKET
-```
-
-On Windows, type `py` instead of `python3`, with the card's drive as the destination (for example `E:\`). If you leave out the ROM folder, the script asks for it, and you can drag the folder into the terminal window.
-
-Outside the repo, the destination can be left out: it then defaults to the folder that contains `rom_builder`, and you copy its `Assets` and `Saves` folders onto the card afterwards. From the repo, a destination is required (the card, or an empty folder).
-
-The script builds every game it has ROMs for. It puts the `.rom` files in `Assets/igspgm/common`, adds a menu entry for each new game in `Assets/igspgm/<core>/` and writes default saves to `Saves/igspgm/common/`. The CAVE core uses only the `EmDav.PGMCave` entries; the others are for EmDav's other PGM cores.
-
-`pack-results.json` lists each game as built, missing (with the chips it needs), failed or not supported.
+The output goes to a `PGM Pocket Output` folder next to the script, laid out like the SD card: copy what's inside it to the root of your card. Running it again adds to the same folder.
 
 | Option | What it does |
 |---|---|
+| `-c`, `--cave` | Only the games for PGMCave (the CAVE games and DoDonPachi II - Bee Storm), as `.rom` files only. Their menu entries and saves come with the core's release. |
+| `-o <folder>` | Write to another folder instead, for example straight to your SD card (`-o /Volumes/POCKET`, or `-o E:\` on Windows). The folder must already exist. |
 | `--only ddp3 ket` | Build only these sets. |
 | `--force` | Replace `.rom` files and menu entries that already exist. |
-| `--json-only` | Write the menu entries only, without needing any ROMs. |
+| `--json-only` | Write the menu entries only, without needing any ROMs (with `-c`, only PGMCave's). |
 | `--include-oversize` | Also build sets that are too large for their profile. These won't load on the Pocket. |
+| `--include-not-working` | Also build the games in `manifests/not_working`. |
 
-## NVRAM saves (EmDav-PGMCave)
+## What it writes
 
-Every run gives each Cave menu entry its save file, `<set>.sav`, and updates older entries to match. It also writes MAME's default NVRAM as the first save, in `Saves/igspgm/common/`, for every game whose MRA includes one (all DoDonPachi DOJ and Ketsui versions, including Black Label and Blue Label Arrange). Games without one, like Espgaluda, get a blank (all-zero) save instead, because the Pocket only writes a save back to a file that already exists. This happens whether or not that game is built this run, even with `--only`. Only the small `.nv` files are read from your ZIPs, and a save that already exists is never replaced.
+PGMCave has its own platform, `igspgmcave`, and EmDav's cores use `igspgm`. The Pocket looks for a core's ROMs, menu entries and saves under its own platform, so the two modes write to different folders, and no `.rom` file is built twice.
 
-These entries are for this fork's CAVE core. EmDav's stock Cave core has no save slot.
+- **With `-c` (PGMCave):** the `.rom` files for PGMCave's games in `Assets/igspgmcave/common`, and nothing else. Its menu entries and saves come with the core's release.
+- **Without `-c` (EmDav's cores):** every PGM game it has ROMs for, except the ones in `manifests/not_working`, as `.rom` files in `Assets/igspgm/common`, with a menu entry (instance JSON) for each game in `Assets/igspgm/<core>/`. Nothing is written for PGMCave. This includes EmDav's stock Cave core (`EmDav.PGMCave`), which gets plain entries for the CAVE games (no save slot, bitstream choice or DIPs 5–8), even for versions it may not run, like Black Label; and DoDonPachi II - Bee Storm in EmDav's Bee Storm core. Existing entries in EmDav's stock Cave folder that came from an earlier version of PGMCave (installed as `EmDav.PGMCave`) are made plain again, and its Bee Storm entries there are removed.
 
-Copy the `Saves` folder to the SD card along with `Assets`, unless you're writing straight to the card.
+`pack-results.json` in the output folder lists each game as built, missing (with the chips it needs), failed or not supported.
+
+## NVRAM saves (PGMCave)
+
+PGMCave's release ships every game's first save in `Saves/igspgmcave/common/`: MAME's default NVRAM for every game whose MRA includes one (all DoDonPachi DOJ and Ketsui versions, including Black Label and Blue Label Arrange), and a blank (all-zero) save for games without one, like Espgaluda and Bee Storm, because the Pocket only writes a save back to a file that already exists. The builder doesn't write saves. EmDav's cores have no save slot.
+
+To regenerate PGMCave's menu entries (as in the repo's `dist` folder), run `--json-only -c`; each entry names its save file, `<set>.sav`.
 
 ## Menu entry names
 
-Each menu entry (instance JSON) is named after its MRA file, for example `DoDonPachi III (World, 2002.05.15 Master Ver).json`. Entries from the release or from earlier runs that load the same `.rom` file are renamed and keep their contents, so no game shows up twice.
+Each menu entry is named after its MRA file, for example `DoDonPachi III (World, 2002.05.15 Master Ver).json`. Entries from a release or from earlier runs that load the same `.rom` file are renamed and keep their contents, so no game shows up twice. Parent sets (the MRAs at the top of `manifests/`) go straight in the core's folder and every other version in its `_alternatives` subfolder, as on MiSTer; a few popular versions stay in the main folder too (DoDonPachi Dai-Ou-Jou V101, Blue Label Arrange and Black Label newer, and Ketsui IKD 2007 Special; `MAIN_FOLDER_SETS` in the script). Entries already in the output folder are moved into or out of `_alternatives` to match.
 
-## Differences from the PowerShell/Node version
+Each game's profile is chosen from its board ID, the first byte of the MRA (`SET_PROFILE` overrides it for the DoDonPachi Dai-Ou-Jou location test, a plain PGM board that goes in PGMCave and EmDav's Cave core). The instance JSON gets the packed size at `0xF0000020`, and on Cave and Type 1 the region byte at `0xF0000024`. PGMCave's CAVE entries also get PGM DIPs 5–8 at `0xF0000028` (bits 7–4, 1 = On), taken from the MRA's default switches.
 
-- Packed output is byte-for-byte identical. This was tested on all 94 manifests.
+## Checks
+
 - Each file listed in `ROM-SHA256.txt` is checked against its hash. A mismatch is reported and the file is not written.
-- It needs only the ROM folder. Sub-folders are searched, and ROMs and menu entries are written straight to `Assets/igspgm`.
+- Demon Front must match an independently verified image.
 - ZIPs are read with Python's `zipfile`, so ZIP64, bzip2 and LZMA archives work too.
 
-## Added manifests
+## Manifests
 
-- `_alternatives/` now contains all 69 alternative MRAs from the upstream MiSTer core, plus **DoDonPachi Dai-Ou-Jou - Blue Label Arrange** (`ddpdojblue`, Cave profile).
+- `manifests/` holds the upstream MiSTer core's MRAs, with all 69 alternatives in `_alternatives/`, plus **DoDonPachi Dai-Ou-Jou - Blue Label Arrange** (`ddpdojblue`), the **Ketsui Deathtiny** (PS4) sets, the **DoDonPachi Dai-Ou-Jou location test** (`ddpdojp`) and three high-score save hacks (`keths`, `espgalhs`, `ddpdojblkp`) for PGMCave.
+- MRA `<patch offset="…">` elements are applied the way MiSTer applies them: the hex bytes are written over the assembled ROM at that offset, after all the parts (`operation="xor"` XORs them in). The high-score hacks, Blue Label Arrange and the Ketsui Deathtiny sets use this, so they build from the standard MAME `ket`, `espgal` and `ddp3` sets: the high-score hacks patch their parent's program ROM (`ketsui_v100.u38`, `espgaluda_v100.u38`, and Black Label's `ddb10.u45` for `ddpdojblkp`), Blue Label Arrange patches Black Label's `ddb10_10_8_434f.u45` and two standard sprite ROMs, and the Deathtiny sets patch `ketsui_v100_alt_fill.u38` (`ket1`).
 - **Xiyou Shi E Zhuan Super** (`olds103t`, Classic profile) is in the main folder.
-
-Each game's profile is chosen from its board ID, the first byte of the MRA. The instance JSON gets the same memory writes as the release's own JSONs: packed size at `0xF0000020`, and on Cave and Type 1 the region byte at `0xF0000024`. For the 24 games in the release, the generated JSONs match the shipped ones exactly.
 
 ## Untested on hardware
 
-- EmDav has not tested any of the alternative versions. Versions that keep their parent's board ID and layout (DDP2 regions, KOV2/KOVSH/Gladiator/Demon Front revisions, Ketsui arranges, DOJ/Black Label) are the most likely to work.
+- EmDav has not tested any of the alternative versions for his cores. Versions that keep their parent's board ID and layout (DDP2 regions, KOV2/KOVSH/Gladiator/Demon Front revisions, Ketsui arranges, DOJ/Black Label) are the most likely to work.
 - Bootlegs and conversions run on a different profile from their parent: Espgaluda and Ketsui bootleg carts and Xiyou Shi E Zhuan Super run on Classic, and DOJ Black Label on KOVSH hardware runs on Type 1.
-- **Martial Masters (ver. 102, 101, 101CN)** (`martmast102c`) is in `not_working/`. Its 4 MB external ARM ROM (`mm_v101_u10.u10`, real data in both halves) puts it at 0x0542405C bytes, over the Type 2 core's 0x05224100 limit. Any set too large for its profile is skipped and listed as `unsupported` in pack-results.json; `--include-oversize` builds it anyway.
-- The Blue Label MRA's `rom index="8"` (Cave NVRAM defaults) is not used on the Pocket, the same as for the other Cave games.
+- `manifests/not_working/` holds games known not to work on the Pocket: Dragon World Pretty Chance (`dwpc`), Happy 6-in-1 (`happy6`), Knights of Valour 2 Plus - Nine Dragons ver. 205 (`kov2p`) and Martial Masters (`martmast102c`). They are skipped (no `.rom` file or menu entry) unless you add `--include-not-working`. Menu entries for them written by an earlier version of the builder are left alone; delete them by hand if you like (they are in the `_alternatives` folders of `EmDav.IGSPGMType2` and `EmDav.IGSPGMType3`).
+- **Martial Masters (ver. 102, 101, 101CN)** (`martmast102c`). Its 4 MB external ARM ROM (`mm_v101_u10.u10`, real data in both halves) puts it at 0x0542405C bytes, over the Type 2 core's 0x05224100 limit. Any set too large for its profile is skipped and listed as `unsupported` in pack-results.json; `--include-oversize` builds it anyway.

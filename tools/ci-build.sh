@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Linux build of the Pocket bitstream, run inside an ubuntu:22.04 container by
-# .github/workflows/build.yml. Like Build.ps1: map, then fit and a fresh
-# quartus_sta per timing corner (Check-Corner.tcl), retrying the fit with the
-# next seed in FIT_SEEDS if timing fails, then asm, and the final checks and
-# bit-reversal in tools/finish_build.py.
+# Linux build of one of the core's bitstreams, run inside an ubuntu:22.04
+# container by .github/workflows/build.yml. The argument names the source
+# folder (cave or beestorm) and the bitstream it produces. Like Build.ps1: map,
+# then fit and a fresh quartus_sta per timing corner (<core>/tools/
+# Check-Corner.tcl), retrying the fit with the next seed in FIT_SEEDS if timing
+# fails, then asm, and the final checks and bit-reversal in tools/finish_build.py.
 #
 # Local use (Docker, from the repository root):
 #   docker run --rm -v "$PWD":/work -v /path/to/intelFPGA_lite:/opt/intelFPGA_lite \
-#       -w /work ubuntu:22.04 bash tools/ci-build.sh
+#       -w /work ubuntu:22.04 bash tools/ci-build.sh cave
 set -euo pipefail
 
 QUARTUS_ROOT="${QUARTUS_ROOT:-/opt/intelFPGA_lite/23.1std/quartus}"
@@ -32,7 +33,9 @@ quartus_sh --version | head -n 3
 # keeps in the Actions cache) is tried first: after a small change it usually
 # passes again, which saves a whole fit. Then the rest of 1 2 3 in order.
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SEED_FILE="$ROOT/.fit-seed"
+CORE="${1:?usage: ci-build.sh cave|beestorm}"
+[ -d "$ROOT/$CORE/src/fpga" ] || { echo "No source folder $CORE/src/fpga" >&2; exit 1; }
+SEED_FILE="$ROOT/$CORE/.fit-seed"
 if [ -z "${FIT_SEEDS:-}" ]; then
     FIT_SEEDS="1 2 3"
     last=$(tr -dc '0-9' < "$SEED_FILE" 2>/dev/null || true)
@@ -43,7 +46,7 @@ if [ -z "${FIT_SEEDS:-}" ]; then
     fi
 fi
 
-cd "$ROOT/src/fpga"
+cd "$ROOT/$CORE/src/fpga"
 echo "::group::quartus_map"
 quartus_map ap_core
 echo "::endgroup::"
@@ -86,4 +89,4 @@ echo "::group::quartus_asm"
 quartus_asm ap_core
 echo "::endgroup::"
 cd "$ROOT"
-python3 tools/finish_build.py
+python3 tools/finish_build.py "$CORE"
