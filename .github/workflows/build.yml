@@ -180,6 +180,16 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Check menu entries and MRAs
+        # dist's menu entries and the MRAs next to them must be what the ROM
+        # builder writes from tools/rom_builder/manifests (run --json-only -c
+        # to regenerate them after changing an MRA).
+        run: |
+          mkdir -p "$RUNNER_TEMP/entries"
+          python3 tools/rom_builder/pack_pgm.py --json-only -c -o "$RUNNER_TEMP/entries" > /dev/null
+          diff -r "$RUNNER_TEMP/entries/Assets/igspgmcave/Ongo.PGMCave" dist/Assets/igspgmcave/Ongo.PGMCave \
+            || { echo "::error::dist/Assets/igspgmcave/Ongo.PGMCave doesn't match the ROM builder's output (run pack_pgm.py --json-only -c)"; exit 1; }
+
       - name: Collect both bitstreams
         uses: actions/download-artifact@v7
         with:

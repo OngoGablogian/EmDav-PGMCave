@@ -88,6 +88,10 @@ DEFAULT_PLATFORM = "igspgm"
 
 
 CAVE_CORE = "Ongo.PGMCave"    # PGMCave (CAVE games + Bee Storm), for -c
+# Core folders whose menu entries get their game's MRA next to them, with the
+# same name (<title>.mra beside <title>.json), so updaters can build the .rom
+# with an MRA tool (the .rom is plain MRA output).
+MRA_CORES = {CAVE_CORE}
 DEFAULT_OUTPUT = os.path.join(SCRIPT_DIR, "PGM Pocket Output")
 NOT_WORKING_DIR = "not_working"   # manifests/not_working: skipped unless --include-not-working
 
@@ -222,6 +226,7 @@ def read_manifests(root_dir):
                 "set": (root.findtext("setname") or "").strip(),
                 "title": (root.findtext("name") or "").strip(),
                 "manifest": rel,
+                "path": path,
                 "archives": (rom.get("zip") or "").split("|"),
                 "parts": [read_part(p) for p in rom if p.tag != "patch"],
                 "patches": [read_patch(p) for p in rom if p.tag == "patch"],
@@ -629,8 +634,38 @@ def remove_stray_entries(dest, refs, manifests):
                     removed += 1
                 except OSError:
                     pass
+                drop_mra(cdir, name)
                 names.remove(name)
     return removed
+
+
+def mra_beside(json_path):
+    return os.path.splitext(json_path)[0] + ".mra"
+
+
+def sync_mra(m, json_path):
+    """Put the game's MRA next to its menu entry (same name), if it isn't
+    there already or differs."""
+    target = mra_beside(json_path)
+    with open(m["path"], "rb") as fh:
+        data = fh.read()
+    try:
+        with open(target, "rb") as fh:
+            if fh.read() == data:
+                return
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "wb") as fh:
+        fh.write(data)
+
+
+def drop_mra(cdir, json_name_):
+    """Delete the MRA beside a menu entry that was renamed, moved or removed."""
+    try:
+        os.unlink(mra_beside(os.path.join(cdir, json_name_)))
+    except OSError:
+        pass
 
 
 def write_one(dest, refs, m, stem, size, core, prof, limits, bitstream, force, rename_only):
@@ -651,6 +686,7 @@ def write_one(dest, refs, m, stem, size, core, prof, limits, bitstream, force, r
         # name, or move it into or out of _alternatives, keeping its contents.
         os.makedirs(os.path.dirname(path), exist_ok=True)
         os.replace(os.path.join(cdir, old[0]), path)
+        drop_mra(cdir, old[0])
         current.remove(old[0])
         current.append(name)
         status = "renamed"
@@ -658,7 +694,10 @@ def write_one(dest, refs, m, stem, size, core, prof, limits, bitstream, force, r
     for fn in old:
         # Leftover duplicates pointing at the same .rom would show the game twice.
         os.unlink(os.path.join(cdir, fn))
+        drop_mra(cdir, fn)
         current.remove(fn)
+    if core in MRA_CORES:
+        sync_mra(m, path)
     # An entry in a folder whose data.json has the NVRAM slot always names its
     # own save file, even if its own bitstream has no NVRAM yet (Bee Storm in
     # PGMCave's folder): an entry without slot 2 leaves the Pocket's slot 2 on

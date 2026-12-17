@@ -37,7 +37,7 @@ PGMCave has its own platform, `igspgmcave`, and EmDav's cores use `igspgm`. The 
 
 PGMCave's release ships every game's first save in `Saves/igspgmcave/common/`: MAME's default NVRAM for every game whose MRA includes one (all DoDonPachi DOJ and Ketsui versions, including Black Label and Blue Label Arrange), and a blank (all-zero) save for games without one, like Espgaluda and Bee Storm, because the Pocket only writes a save back to a file that already exists. The builder doesn't write saves. EmDav's cores have no save slot.
 
-To regenerate PGMCave's menu entries (as in the repo's `dist` folder), run `--json-only -c`; each entry names its save file, `<set>.sav`.
+To regenerate PGMCave's menu entries (as in the repo's `dist` folder), run `--json-only -c`; each entry names its save file, `<set>.sav`. Each PGMCave entry also gets its game's MRA next to it, with the same name (`<title>.mra` beside `<title>.json`; moved or renamed along with the entry, and removed with it), so updaters can build the `.rom` with an MRA tool. The workflow checks that `dist` matches this output.
 
 ## Menu entry names
 

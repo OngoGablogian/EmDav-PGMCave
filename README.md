@@ -111,6 +111,16 @@
 
 **Games marked `Patched` in the Info field aren't in MAME, but you only need the standard MAME sets: the ROM builder patches them while building the `.rom` files.**
 
+- **The below list is the basic set of MAME Merged ROMs (0.289 or newer) you'll need to run every game on this core.**
+
+| MAME Merged Set |
+| :---: |
+| `ddp2.zip`   |
+| `ddp3.zip`   |
+| `espgal.zip` |
+| `ket.zip`    |
+| `pgm.zip`    |
+
 ## Installing
 
 Download the latest `PGMCave-<version>.zip` from [Releases](../../releases) and copy these folders onto the SD card:
@@ -140,7 +150,7 @@ The games are packed `.rom` images built from your own MAME ZIPs by the Python R
 python3 pack_pgm.py <folder with your MAME ZIPs> -c
 ```
 
-(From a copy of the repo, run `tools/rom_builder/pack_pgm.py` instead.) This writes a `PGM Pocket Output` folder next to the script, laid out like the SD card: copy what's inside it to the root of your card. With `-c` (`--cave`) it builds only this core's games, the CAVE games and DoDonPachi II - Bee Storm, as `.rom` files in `Assets/igspgmcave/common`; their menu entries and saves come with the release.
+(From a copy of the repo, run `tools/rom_builder/pack_pgm.py` instead.) This writes a `PGM Pocket Output` folder next to the script, laid out like the SD card: copy what's inside it to the root of your card. With `-c` (`--cave`) it builds only this core's games, the CAVE games and DoDonPachi II - Bee Storm, as `.rom` files in `Assets/igspgmcave/common`; their menu entries, MRAs and saves come with the release.
 
 | Option | What it does |
 | --- | --- |
@@ -149,6 +159,16 @@ python3 pack_pgm.py <folder with your MAME ZIPs> -c
 | `--only ddp3 ket` | Only these sets. |
 
 Without `-c` it builds games for EmDav's PGM cores instead, not this one: every PGM game it finds in your ZIPs, as `.rom` files in `Assets/igspgm/common` (EmDav's platform), with a menu entry for each in his cores' folders. Run that way on your card (`-o`), it also moves menu entries from an earlier release into or out of `_alternatives`.
+
+#### Using Other MRA Tools
+
+The `.rom` files are plain MRA output: the core's headers are written into the MRAs, so the ROM builder only assembles each one and applies its `<patch>` elements. Other MRA tools build the same files. Built from the same MAME ZIPs with [mra-tools-c](https://github.com/mist-devel/mra-tools-c), they come out byte-identical to the ROM builder's. Each game's MRA comes with the core, next to its menu entry and with the same name (for example `Assets/igspgmcave/Ongo.PGMCave/Ketsui - Kizuna Jigoku Tachi (2003.01.01. Master Ver.).mra` beside its `.json`), and `ROM-SHA256.txt` in the ROM builder lists the expected SHA-256 of the main sets. A few things to know:
+
+- **File names:** each `.rom` must be named after the MRA's `<setname>` (for example `ket.rom`), since that's the file its menu entry loads. They go in `Assets/igspgmcave/common`.
+- **Patched games:** the tool must support MRA `<patch>` elements (mra-tools-c does).
+- **Finding ROMs:** MRA tools look for the file names the MRA lists, in the ZIPs it names. The ROM builder also matches each file by CRC across all your ZIPs, so it can still build a game from a MAME set of a different version where an MRA tool reports files missing.
+
+**Updaters:** the MRAs next to the menu entries are there so updaters such as pupdate can build the games from your MAME ZIPs themselves, as proposed in [jotego/jtbin#430](https://github.com/jotego/jtbin/issues/430). Until your updater does that, build them with the ROM builder or an MRA tool as above.
 
 ## Pocket Menu Options
 
