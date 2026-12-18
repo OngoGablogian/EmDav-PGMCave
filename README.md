@@ -40,12 +40,12 @@
 
 - **All PGM CAVE Games, DoDonPachi II - Bee Storm, and Their Variants Are Supported**: Games are named after the MAME titles and include starting NVRAM saves.
 - **Test Mode and Reset**: Available in the core menu, which gives access to each game's test menu (autofire, difficulty, continues, and so on) and to reset the current game.
-- **NVRAM Saving**: Allows test-menu settings and high scores to be saved. This also lets DoDonPachi Dai-Ou-Jou Black Label (and its variants) boot, and keep booting after their settings are changed.
-- **Pause in Menu**: Gameplay pauses while the Pocket menu is open (can be turned off).
+- **NVRAM Saving**: Allows test-menu settings and high scores to be saved. This also lets DoDonPachi Dai-Ou-Jou Black Label (and its variants) boot.
+- **Pause in Menu**: Gameplay pauses while the Pocket menu is open (can be disabled).
 - **Pause Button**: **L** pauses and resumes the game (can be remapped in the core menu).
 - **Screen Rotation**: Includes a core menu setting to rotate the screen 90°, 180°, or 270° counter-clockwise.
 - **Loading Another Game from the Core Menu**: This now works (it used to hang on the loading screen).
-- **Simplified Loading Screen**: A white progress bar at the bottom of the screen, matching the Pocket's stock loading screen. It turns red if the game can't be loaded.
+- **Simplified Loading Screen**: A white progress bar at the bottom of the screen, similar to the Pocket's stock loading screen. It turns red if the game can't be loaded.
 - **Memories (Save States)**: Built on the MiSTer core's save-state engine, with a fix for a MiSTer bug that could break the sound after loading a state.
 - **Sleep and Wake Supported**: Quick press the power button during gameplay to put the Pocket to sleep. When woken up, the game is reloaded and the state is restored.
 - **Audio Filter**: A core menu setting with MiSTer's eight "Arcade LPF" filters (2, 4, 6 or 8 kHz, 1st or 2nd order), recalculated for the Pocket.

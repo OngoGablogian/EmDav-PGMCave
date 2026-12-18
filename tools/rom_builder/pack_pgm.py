@@ -74,7 +74,7 @@ DEMON_FRONT_SHA256 = "3a591b6818532713b10ce90b147e84c68db20d6e367400610c1287cf8b
 # ---------------------------------------------------------------------------
 PROFILES = {
     "EmDav.IGSPGMClassic":   dict(label="Classic",     boards={0x00, 0x09, 0x0A},             size_max=0x04000000, write_size=True,  write_region=False, upper=True),
-    "EmDav.PGMType1":        dict(label="Type 1",      boards={0x0B, 0x0C, 0x1C, 0x1D},       size_max=0x03F24053, write_size=True,  write_region=True,  upper=False),
+    "EmDav.PGMType1":        dict(label="Type 1",      boards=set(),                          size_max=0x03F24053, write_size=True,  write_region=True,  upper=False),
     "EmDav.IGSPGMType2":     dict(label="Type 2",      boards={0x0D, 0x0E, 0x10, 0x11, 0x12}, size_max=0x05224100, write_size=True,  write_region=False, upper=False),
     "EmDav.PGMBeeStorm":     dict(label="Bee Storm",   boards={0x0F},                         size_max=0x05224100, write_size=True,  write_region=False, upper=False, also={"Ongo.PGMCave": 1}),
     "EmDav.IGSPGM":          dict(label="Demon Front", boards={0x13},                         size_exact=0x03C2405C, write_size=False, write_region=False, upper=False),
@@ -83,15 +83,23 @@ PROFILES = {
     "EmDav.PGMCave":         dict(label="Cave (EmDav)", boards=set(),                         size_max=0x02C24053, write_size=True,  write_region=True,  upper=False),
     "Ongo.PGMCave":          dict(label="PGMCave",     boards={0x16, 0x17, 0x18},             size_max=0x02C24053, write_size=True,  write_region=True,  upper=False, nvram=True, bitstream=0, write_dip=True,
                                   platform="igspgmcave", mirror=("EmDav.PGMCave",)),
+    "Ongo.PGM":              dict(label="PGM",         boards={0x0B, 0x0C, 0x1C, 0x1D},       size_max=0x03F24053, write_size=True,  write_region=True,  upper=False, nvram=True, bitstream=0, write_dip=True,
+                                  platform="pgm", mirror=("EmDav.PGMType1",)),
 }
 DEFAULT_PLATFORM = "igspgm"
 
 
-CAVE_CORE = "Ongo.PGMCave"    # PGMCave (CAVE games + Bee Storm), for -c
+# This repo's core, for -c: the same script serves PGMCave (Ongo.PGMCave) and
+# the PGM core (Ongo.PGM); only this line differs between the two repos.
+THIS_CORE = "Ongo.PGMCave"
+CAVE_CORE = THIS_CORE          # (older name, used below)
+# Cores whose menu entries and saves come with their own releases: a full run
+# (without -c) writes none of them, only EmDav's cores.
+OWN_CORES = {"Ongo.PGMCave", "Ongo.PGM"}
 # Core folders whose menu entries get their game's MRA next to them, with the
 # same name (<title>.mra beside <title>.json), so updaters can build the .rom
 # with an MRA tool (the .rom is plain MRA output).
-MRA_CORES = {CAVE_CORE}
+MRA_CORES = set(OWN_CORES)
 DEFAULT_OUTPUT = os.path.join(SCRIPT_DIR, "PGM Pocket Output")
 NOT_WORKING_DIR = "not_working"   # manifests/not_working: skipped unless --include-not-working
 
@@ -389,10 +397,10 @@ def parse_regions(assembled):
 
 
 def output_stem(m):
-    stem = m["set"]
-    if stem == "puzzli2" and re.search(r", TW\)", m["title"], re.I):
-        stem += "-tw"
-    return stem
+    # The MRA's set name is the .rom file name, as with other MRA tools. (Both
+    # Puzzli 2 MRAs were "puzzli2" in MAME; the Taiwan one's set name is
+    # "puzzli2-tw" here so every tool names it the way its menu entry loads it.)
+    return m["set"]
 
 
 def load_reference_hashes(path):
@@ -431,6 +439,12 @@ def manifest_layout(m):
 # games), but it is a CAVE game, so it goes in the CAVE core.
 SET_PROFILE = {
     "ddpdojp": "Ongo.PGMCave",
+    # The three CAVE bootlegs are the only vertical games on these boards, and
+    # Ongo.PGM has no Screen Rotation, so they stay out of it (planned for
+    # PGMCave instead). Until then they only get EmDav's own cores' entries.
+    "ddpdojblkbl": "EmDav.PGMType1",      # DOJ Black Label on a KOV Super Heroes board
+    "espgalbl": "EmDav.IGSPGMClassic",    # Espgaluda bootleg (plain PGM board)
+    "ketbl": "EmDav.IGSPGMClassic",       # Ketsui bootleg (plain PGM board)
 }
 
 
@@ -571,7 +585,7 @@ def game_folders(m, only_core=None, skip_core=None):
     folders = [(core, prof, prof, prof.get("bitstream"))]
     folders += [(o, prof, PROFILES[o], b) for o, b in prof.get("also", {}).items()]
     folders += [(o, PROFILES[o], PROFILES[o], PROFILES[o].get("bitstream")) for o in prof.get("mirror", ())]
-    return [f for f in folders if (not only_core or f[0] == only_core) and f[0] != skip_core]
+    return [f for f in folders if (not only_core or f[0] == only_core) and f[0] not in (skip_core or ())]
 
 
 def write_instance(dest, refs, m, stem, size, force=False, rename_only=False, only_core=None, skip_core=None):
@@ -877,7 +891,7 @@ def main(argv=None):
     # -c is PGMCave only; without it, every one of EmDav's cores but not
     # PGMCave (its menu entries and saves come with its release).
     only_core = CAVE_CORE if args.cave else None
-    skip_core = None if args.cave else CAVE_CORE
+    skip_core = None if args.cave else OWN_CORES
     platforms = sorted({platform_of(c) for c in PROFILES} | {DEFAULT_PLATFORM})
 
     def rom_dir(platform):
