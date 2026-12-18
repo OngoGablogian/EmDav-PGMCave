@@ -486,6 +486,9 @@ def instance_json(m, stem, size, prof, bitstream=None, save_slot=None):
         "magic": "APF_VER_1",
         "core_select": ({"id": bitstream, "select": True} if bitstream is not None
                         else {"id": 0, "select": False}),
+        # Data files are in Assets/<platform>/common. The Pocket assumes this
+        # when it's missing, but the openFPGA validator requires the field.
+        "data_path": "",
         "data_slots": [{"id": 1, "filename": stem + ".rom"}] +
                       ([{"id": 2, "filename": stem + ".sav"}]
                        if (prof.get("nvram") if save_slot is None else save_slot) else []),

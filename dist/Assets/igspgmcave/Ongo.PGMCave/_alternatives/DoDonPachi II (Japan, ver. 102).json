@@ -5,6 +5,7 @@
       "id": 1,
       "select": true
     },
+    "data_path": "",
     "data_slots": [
       {
         "id": 1,
